@@ -1,0 +1,8 @@
+{
+  "name": "deskhub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "桌面统一通知 + 日程浮层（Windows）",
+  "scripts": { "dev": "tauri dev", "build": "tauri build" },
+  "devDependencies": { "@tauri-apps/cli": "2.13.1" }
+}

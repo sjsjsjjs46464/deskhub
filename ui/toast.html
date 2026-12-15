@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+<style>
+  :root {
+    --move: ease; --move-ms: 400ms; --pop: ease; --pop-ms: 300ms;
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    font-size: 13px; -webkit-font-smoothing: antialiased;
+  }
+  /* 纯白 */
+  [data-theme="light"] {
+    --bg: #ffffff; --text: #0a0a0a; --text-2: #4b4b4b; --muted: #8c8c8c; --ink: #0a0a0a; --on-ink: #fff; --bad: #d1462b;
+    --hover: rgba(0,0,0,.045); --line: rgba(0,0,0,.075);
+    --shadow: 0 0 0 .5px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.04), 0 6px 12px -4px rgba(0,0,0,.06),
+              0 18px 36px -12px rgba(0,0,0,.12), 0 40px 72px -32px rgba(0,0,0,.16);
+    --shadow-back: 0 0 0 .5px rgba(0,0,0,.06), 0 4px 10px -4px rgba(0,0,0,.08);
+  }
+  /* 纯黑 */
+  [data-theme="dark"] {
+    --bg: #0c0c0c; --text: #f3f3f3; --text-2: #b6b6b6; --muted: #727272; --ink: #f3f3f3; --on-ink: #0a0a0a; --bad: #ff6a4d;
+    --hover: rgba(255,255,255,.07); --line: rgba(255,255,255,.09);
+    --shadow: 0 0 0 .5px rgba(255,255,255,.09), inset 0 .5px 0 rgba(255,255,255,.06),
+              0 12px 24px -8px rgba(0,0,0,.55), 0 36px 64px -24px rgba(0,0,0,.65);
+    --shadow-back: 0 0 0 .5px rgba(255,255,255,.08), 0 6px 14px -6px rgba(0,0,0,.6);
+  }
+  html, body { margin: 0; background: transparent; overflow: hidden; height: 100%; }
+
+  /* 所有尺寸都以字号 --fs 为基准（em），在托盘里调字号时卡片按比例一起缩放 */
+  /* 文字不能选中（拖动时不会拉出选区）；要文字就点复制按钮 */
+  html, body, #stack, #stack * { -webkit-user-select: none; user-select: none; }
+  #stack { --fs: 12px; font-size: var(--fs); position: absolute; top: 16px; right: 16px; width: 23em; }   /* 12px 时宽 276 */
+  /* 第一层：不同应用，各自一叠，叠与叠之间留得开一些 */
+  .deck { position: relative; margin-bottom: .9em; transform-origin: 100% 100%; transition: height var(--move-ms) var(--move); }
+  .deck.gone { display: none; }
+  /* 视口：展开后超过 3 条时裁切（上面让出应用标签），滚轮翻看 */
+  .vp { position: absolute; left: 0; right: 0; top: 0; z-index: 1; transition: height var(--move-ms) var(--move); }
+  /* 触控板跟手滚动时：动画缩短，跟得上手指 */
+  .deck.wheeling .card { transition: transform .16s cubic-bezier(.2,.8,.2,1), opacity .16s linear, height var(--move-ms) var(--move), box-shadow .3s; }
+
+  /* 第二层：展开后，上面浮出一个应用小标签（图标 + 名字 + 共几条），下面每条消息还是一张独立的卡片，只是更紧凑、不再重复应用名 */
+  .sheet { display: none; }
+  .ghead { position: absolute; left: 0; top: 0; z-index: 2; height: 2.05em; width: max-content; max-width: 100%;
+           padding: 0 .75em 0 .6em; box-sizing: border-box; display: flex; align-items: center; border-radius: 1.1em;
+           background: var(--bg); box-shadow: var(--shadow-back); cursor: pointer;
+           opacity: 0; transform: translateY(.9em) scale(.94); transform-origin: 0 100%; pointer-events: none;
+           transition: opacity .16s, transform var(--move-ms) var(--move), box-shadow .2s; }
+  .deck.grp .ghead { opacity: 1; transform: none; pointer-events: auto; transition: opacity .22s .04s, transform var(--move-ms) var(--move), box-shadow .2s; }
+  .ghead .head { height: auto; gap: .55em; }
+  .ghead .gn { padding-left: .1em; font-variant-numeric: tabular-nums; }
+  .ghead .gx { position: static; width: 1.45em; height: 1.45em; margin: 0 -.35em 0 .15em; opacity: .55; transform: none; }
+  .ghead .gx svg { width: .7em; height: .7em; }
+  .ghead:hover { box-shadow: var(--shadow); }
+  .ghead:hover .gx { opacity: 1; }
+  .deck.due .ghead .badge { color: #ff6a2b; }
+
+  .card {
+    position: absolute; left: 0; top: 0; width: 100%; height: 5.3em; box-sizing: border-box;   /* 12px 时高约 64 */
+    background: var(--bg); color: var(--text); border-radius: 1.15em; box-shadow: var(--shadow);
+    transform-origin: 50% 100%; cursor: pointer; overflow: hidden;
+    transition: transform var(--move-ms) var(--move), height var(--move-ms) var(--move), opacity .3s cubic-bezier(.22,1,.36,1), box-shadow .3s, background-color .12s, color .55s;
+    will-change: transform, opacity;
+  }
+  .card.back { box-shadow: var(--shadow-back); }
+  .card .inner { position: relative; padding: .78em 1.05em 0; transition: opacity .22s cubic-bezier(.22,1,.36,1), padding var(--move-ms) var(--move); }
+  .card.back .inner { opacity: 0; }          /* 叠在后面时只露出一条边 */
+  .deck.open .card .inner { opacity: 1; }
+  .deck.open .card { box-shadow: var(--shadow); }
+  .card.hide { pointer-events: none; }
+  /* 展开后每张卡片：紧凑一些、不再重复应用名（应用名在上面的小标签里），时间放到右上角 */
+  .deck.grp .card { height: 3.85em; }
+  .deck.grp .card .head { height: 0; opacity: 0; }
+  .deck.grp .card .inner { padding-top: .64em; }
+  .deck.grp .card .title { margin-top: 0; }
+  .card .rt { position: absolute; top: .78em; right: 1.05em; font-size: .85em; color: var(--muted); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s; }
+  .deck.grp .card .rt { opacity: 1; }
+  .deck.grp .card:hover .rt { opacity: 0; }
+  .card.dragging, .deck.dragging { transition: none !important; }
+
+  .head { display: flex; align-items: center; gap: .5em; font-size: .85em; color: var(--muted); white-space: nowrap; height: 1.45em;
+          transition: height var(--move-ms) var(--move), opacity .14s; }
+  .brand { display: inline-flex; align-items: center; gap: .5em; min-width: 0; color: var(--text); font-weight: 600; }
+  .app { overflow: hidden; text-overflow: ellipsis; }
+  .app i { font-style: normal; font-weight: 400; color: var(--muted); }
+  /* 应用图标：统一的线条风格，跟文字同色，不用各家品牌色 */
+  .badge { flex: none; width: 1.5em; height: 1.5em; display: grid; place-items: center; color: var(--text); transition: color .55s; }
+  .badge svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .badge.lt { width: auto; min-width: 1.5em; height: 1.5em; padding: 0 .22em; box-sizing: border-box; border: 1.3px solid currentColor; border-radius: .45em;
+              font-size: .82em; font-weight: 700; line-height: 1; }
+  .when { margin-left: auto; padding-left: .4em; font-variant-numeric: tabular-nums; transition: opacity .2s; }
+  .title { font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+           font-weight: 600; font-size: 1.08em; letter-spacing: -.01em; margin-top: .3em; line-height: 1.3;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 2.6em; }
+  .text { color: var(--text-2); font-size: .93em; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 2.8em; }
+  .card.failed .text { color: var(--bad); }
+  /* 截止提醒：橘色外框 */
+  .card.due { box-shadow: inset 0 0 0 2px #ff6a2b, var(--shadow); }
+  .card.due.back, .deck.open .card.due { box-shadow: inset 0 0 0 2px #ff6a2b, var(--shadow-back); }
+  .deck.open .card.due { box-shadow: inset 0 0 0 2px #ff6a2b, var(--shadow); }
+  .card.due .badge { color: #ff6a2b; }
+  .card.due .text { color: #e2551b; font-weight: 600; }
+
+  /* 数字计数：滚动式 */
+  .count { position: absolute; right: 1.05em; bottom: .9em; height: 1.6em; min-width: 1.6em; padding: 0 .5em; box-sizing: border-box;
+           border-radius: .8em; background: var(--ink); color: var(--on-ink); font-size: .92em; font-weight: 650;
+           font-variant-numeric: tabular-nums; overflow: hidden; display: grid; place-items: center;
+           transform: scale(.6); opacity: 0; transition: transform var(--pop-ms) var(--pop), opacity .25s, background-color .55s, color .55s; }
+  .count.on { transform: scale(1); opacity: 1; }
+  .count .n { grid-area: 1/1; line-height: 1.6em; }
+  .deck.open .count { opacity: 0; transform: scale(.6); }
+
+  /* 展开后悬停才出现的按钮：复制、关闭 */
+  .btn { position: absolute; top: .6em; width: 1.75em; height: 1.75em; border-radius: .55em; border: 0; padding: 0;
+         background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer;
+         opacity: 0; transform: scale(.8); transition: opacity .2s, transform var(--pop-ms) var(--pop), background-color .2s, color .2s; }
+  .btn svg { width: .8em; height: .8em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; grid-area: 1/1; }
+  .x { right: .7em; }
+  .copy { right: 2.55em; }
+  .todo { right: 4.4em; }
+  .todo svg { stroke-width: 1.4; transition: opacity .2s, transform var(--pop-ms) var(--pop); }
+  .todo .i-ok { opacity: 0; transform: scale(.5); stroke-width: 1.8; }
+  .todo.done .i-add { opacity: 0; transform: scale(.5); }
+  .todo.done .i-ok { opacity: 1; transform: none; }
+  .todo.done { color: var(--text); }
+  .deck.open .card.can-todo:hover .title, .deck.open .card.can-todo:hover .text { padding-right: 6.4em; }
+  .hint { position: absolute; right: .7em; bottom: .55em; max-width: 78%; padding: .25em .7em; border-radius: .7em; background: var(--ink); color: var(--on-ink);
+          font-size: .85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(.35em) scale(.96);
+          transition: opacity .2s, transform var(--pop-ms) var(--pop); pointer-events: none; z-index: 3; }
+  .hint.on { opacity: 1; transform: none; }
+  .copy svg { stroke-width: 1.4; transition: opacity .2s, transform var(--pop-ms) var(--pop); }
+  .copy .i-ok { opacity: 0; transform: scale(.5); stroke-width: 1.8; }
+  .copy.done .i-copy { opacity: 0; transform: scale(.5); }
+  .copy.done .i-ok { opacity: 1; transform: none; }
+  .copy.done { color: var(--text); }
+  .deck.open .card:hover .btn { opacity: 1; transform: none; }
+  .deck.open .card:hover .when { opacity: 0; }
+  .deck.open .card:hover .title, .deck.open .card:hover .text { padding-right: 4.6em; }
+  .deck.grp .card .btn { top: .5em; }
+  .btn:hover { background: var(--hover); color: var(--text); }
+
+  .more { position: absolute; left: 0; right: 0; height: 1.6em; line-height: 1.6em; text-align: center; font-size: .85em; color: var(--muted);
+          opacity: 0; transition: opacity .2s; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .deck.open .more.on { opacity: 1; transition-delay: .1s; }
+
+  /* 超过 3 个来源：最旧的收进底部胶囊 */
+  #pill { width: max-content; margin-left: auto; display: flex; align-items: center; gap: .55em; height: 2.2em;
+          padding: 0 .9em 0 .4em; box-sizing: border-box; border-radius: 1.1em; background: var(--bg); color: var(--text-2);
+          box-shadow: var(--shadow-back); font-size: .9em; font-variant-numeric: tabular-nums; cursor: default; white-space: nowrap;
+          transform-origin: 100% 0; opacity: 0; transform: translateY(-.4em) scale(.9); pointer-events: none;
+          transition: opacity .25s cubic-bezier(.22,1,.36,1), transform var(--move-ms) var(--move), background-color .55s, color .55s; }
+  #pill.on { opacity: 1; transform: none; pointer-events: auto; }
+  #pill .bs { display: flex; }
+  #pill .bs .badge { width: 1.75em; height: 1.75em; padding: .28em; box-sizing: border-box; border-radius: 50%; background: var(--bg);
+                     box-shadow: 0 0 0 1px var(--line), 0 0 0 .2em var(--bg); }
+  #pill .bs .badge.lt { border: 0; font-size: .75em; width: 2.1em; height: 2.1em; padding: 0; }
+  #pill .bs .badge + .badge { margin-left: -.45em; }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; animation-duration: .01s !important; } }
+</style>
+</head>
+<body>
+<div id="stack"><div id="pill"><span class="bs"></span><span class="t"></span></div></div>
+<script src="icons.js"></script><script src="toast.js"></script>
+</body>
+</html>

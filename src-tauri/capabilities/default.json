@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "通知弹窗和日程面板只能调用本程序自己的命令和事件",
+  "windows": ["toast", "panel"],
+  "permissions": ["core:event:default"]
+}
