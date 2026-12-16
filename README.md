@@ -47,11 +47,13 @@ Windows 10/11 only. Everything stays on your computer: no account, no cloud, no 
 
 ## Install
 
-1. Download `DeskHub-Windows.zip` from [Releases](../../releases) and unzip it anywhere.
-2. Run `DeskHub.exe`. Windows SmartScreen may warn about an unsigned app: click **More info → Run anyway**.
+1. Download from [Releases](../../releases), either:
+   - `DeskHub-0.1.0-Setup.exe`: installer. Per-user (no admin), adds a Start menu entry, uninstall from *Settings → Apps*.
+   - `DeskHub-Windows.zip`: portable. Unzip it anywhere.
+2. Run the installer, or `DeskHub.exe` from the zip. Windows SmartScreen may warn about an unsigned app: click **More info → Run anyway**.
 3. DeskHub lives in the system tray. Right-click the tray icon for settings and to quit.
 
-Your data is saved in a `data` folder next to `DeskHub.exe`. Deleting the folder uninstalls it. WebView2 is required (already included in Windows 10/11).
+Your data is saved in a `data` folder next to `DeskHub.exe`. For the portable version, deleting the folder uninstalls it. WebView2 is required (already included in Windows 10/11).
 
 ### Optional: Claude Code alerts
 

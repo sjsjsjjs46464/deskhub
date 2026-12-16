@@ -47,11 +47,13 @@
 
 ## 安装
 
-1. 在 [Releases](../../releases) 下载 `DeskHub-Windows.zip`，解压到任意文件夹。
-2. 双击 `DeskHub.exe`。Windows 可能提示「已保护你的电脑」（没签名的小工具都会这样）：点 **更多信息 → 仍要运行**。
+1. 在 [Releases](../../releases) 下载其中一个：
+   - `DeskHub-0.1.0-Setup.exe`：安装包。只装给当前用户（不用管理员），开始菜单里能找到，在「设置 → 应用」里卸载。
+   - `DeskHub-Windows.zip`：免安装版，解压到任意文件夹。
+2. 双击安装包装好打开，或者双击压缩包里的 `DeskHub.exe`。Windows 可能提示「已保护你的电脑」（没签名的小工具都会这样）：点 **更多信息 → 仍要运行**。
 3. DeskHub 待在右下角托盘里，右键托盘图标可以设置、退出。
 
-数据存在 `DeskHub.exe` 旁边的 `data` 文件夹里，删掉整个文件夹就是卸载。需要系统自带的 WebView2（Win10/11 一般都有）。
+数据存在 `DeskHub.exe` 旁边的 `data` 文件夹里，免安装版删掉整个文件夹就是卸载。需要系统自带的 WebView2（Win10/11 一般都有）。
 
 ### 可选：Claude Code 跑完提醒
 
