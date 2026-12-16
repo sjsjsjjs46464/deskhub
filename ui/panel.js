@@ -320,7 +320,7 @@ function makeEl(it) {
   el.className = 'ev' + (todo ? (it.isDue ? ' due' : ' todo') : '') + (it.isPt ? ' pt' : '') + (it.done ? ' done' : '') + (it.past && !it.isDue ? ' past' : '') + (it.next ? ' next' : '');
   el.dataset.id = it.id;
   const meta = it.isDue ? '' : `${it.e > it.s ? fmt(it.s) + '–' + fmt(it.e) : fmt(it.s)}${it.place ? ' · ' + it.place : ''}${it.who ? ' · ' + it.who : ''}`;
-  el.innerHTML = (todo ? CK : '') + `<div class="t">${esc(it.isDue ? `${it.title} · ${L(fmt(it.dueH) + ' 截止', 'due ' + fmt(it.dueH))}` : it.title)}</div><div class="m">${esc(meta)}</div>`;
+  el.innerHTML = (todo ? CK : '') + `<div class="t">${it.isDue ? `<span class="dn">${esc(it.title)}</span><span class="dh"> · ${L(fmt(it.dueH) + '<i> 截止</i>', '<i>due </i>' + fmt(it.dueH))}</span>` : esc(it.title)}</div><div class="m">${esc(meta)}</div>`;
   el.dataset.tip = `${it.isDue ? L('截止 · ', 'Due · ') : todo ? L('待办 · ', 'To-do · ') : ''}${it.title}\n${dname(it.date)}  ${it.isDue ? L(fmt(it.dueH) + ' 截止', 'due ' + fmt(it.dueH)) : meta}`;
   return el;
 }
@@ -385,6 +385,23 @@ function layout() {
   };
   lanes(22 / PXH, '_ld');                          // 日视图：最矮 20px + 2px 间隔
   lanes(16 / ((H - WTOP - 8) / 24), '_lw');        // 周视图 / 月视图：最矮 14px + 2px
+  // 截止都钉在自己的时间上（高 26px）。上下会碰到的分到不同的「列」，列数 = 同一时刻最多挤了几个，不是这一串一共几个
+  // 先并排：一列就是整条；列多了就一起变短（左边至少给日程留 160px）；短到放不下字了才开始叠，越靠右的压在上面
+  // 跟截止上下重叠的日程往左让出位置
+  const DUEW = 196, dueBox = [];
+  { const ds = TL.filter((x) => x.isDue && x.foc).sort((a, b) => a.dueH - b.dueH || a.id - b.id), groups = [];
+    for (const it of ds) { const y = yD(it.dueH) - 13, g = groups[groups.length - 1];
+      if (g && y < g.bot + 2) { g.list.push(it); g.bot = Math.max(g.bot, y + 26); } else groups.push({ list: [it], bot: y + 26 }); }
+    const GAP = 4, MINW = 88, BUD = Math.max(DUEW, DX1 - GX - 160);
+    for (const g of groups) {
+      const ends = [];
+      for (const it of g.list) { const y = yD(it.dueH) - 13; let c = ends.findIndex((e) => e <= y - 2); if (c < 0) { c = ends.length; ends.push(0); } ends[c] = y + 26; it._dc = c; }
+      const n = ends.length, tot = Math.min(n * DUEW + (n - 1) * GAP, BUD);
+      let w = (tot - (n - 1) * GAP) / n, step = w + GAP;
+      if (w < MINW) { w = MINW; step = (tot - w) / (n - 1); }
+      for (const it of g.list) { it._dw = w; it._dx = DX1 - tot + it._dc * step; it._dy = yD(it.dueH) - 13; it._dz = it._dc; dueBox.push([it._dx, it._dy, it._dy + 26]); }
+    } }
+  const dueLeft = (y0, y1) => dueBox.reduce((m, [x, a, b]) => (a < y1 + 4 && b > y0 - 4 ? Math.min(m, x) : m), DX1 + 8);
   LV = [[], [], [], []];
   for (const it of TL) {
     const [l, n, eq] = it._lw || [0, 1, false], [ld, nd, eqd] = it._ld || [0, 1, false];
@@ -394,17 +411,17 @@ function layout() {
       const yy = Math.min(yW(it.dueH) - 3, H - 8);
       wk = { x: GX + it.wd * cw + 4, y: yy, w: cw - 8, h: 4, r: 2 };
       mo = { x: cx + 36, y: cy + 13, w: 6, h: 6, r: 3 };
-      dy = it.foc ? { x: DX1 - 196, y: yD(it.dueH) - 13, w: 196, h: 26, r: 13, sc: 1 } : null;
+      dy = it.foc ? { x: it._dx, y: it._dy, w: it._dw, h: 26, r: 13, sc: 1 } : null;
     } else {
       const x0 = GX + it.wd * cw + 3, wcol = cw - 6;
       const ind = n > 1 ? wcol * .5 / (n - 1) : 0;   // 重叠的往右错开叠放，标题都能露出来
       wk = { x: eq ? x0 + l * wcol / n : x0 + l * ind, y: yW(it.s) + 1, w: eq ? wcol / n - (n > 1 ? 2 : 0) : wcol - l * ind, h: Math.max(14, yW(it.e) - yW(it.s) - 2), r: 7 };
       const mx = cx + 10, mw = cellW - 20;
       mo = { x: mx + l * mw / n, y: cy + 26 + (it.s - T0) / (T1 - T0) * ih, w: mw / n - (n > 1 ? 2 : 0), h: Math.max(2.5, (it.e - it.s) / (T1 - T0) * ih - 1), r: 1.5 };
-      if (it.foc) { const dw = DX1 - GX - 4, indD = nd > 1 ? dw * .5 / (nd - 1) : 0; dy = { x: GX + 2 + (eqd ? ld * dw / nd : ld * indD), y: yD(it.s) + 1, w: eqd ? dw / nd - (nd > 1 ? 4 : 0) : dw - ld * indD, h: Math.max(20, yD(it.e) - yD(it.s) - 2), r: 10, sc: 1 }; }
+      if (it.foc) { const hD = Math.max(20, yD(it.e) - yD(it.s) - 2), dw = Math.min(DX1, dueLeft(yD(it.s) + 1, yD(it.s) + 1 + hD) - 8) - GX - 4, indD = nd > 1 ? dw * .5 / (nd - 1) : 0; dy = { x: GX + 2 + (eqd ? ld * dw / nd : ld * indD), y: yD(it.s) + 1, w: eqd ? dw / nd - (nd > 1 ? 4 : 0) : dw - ld * indD, h: Math.max(20, yD(it.e) - yD(it.s) - 2), r: 10, sc: 1 }; }
       if (it.isPt) {   // 时刻：一个点 + 一条细线，名字写在线的右头
         wk = { x: x0, y: yW(it.s) - 7, w: wcol, h: 14, r: 0 };
-        if (it.foc) dy = { x: GX + 2, y: yD(it.s) - 10, w: DX1 - GX - 4, h: 20, r: 0, sc: 1 };
+        if (it.foc) dy = { x: GX + 2, y: yD(it.s) - 10, w: Math.min(DX1, dueLeft(yD(it.s) - 10, yD(it.s) + 10) - 8) - GX - 4, h: 20, r: 0, sc: 1 };
       }
     }
     if (!dy) dy = it.inWeek ? { ...wk, x: wk.x + (it.wd - focWd) * cw * .5 } : mo;   // 本周其他天：从看的那天往两边推开
@@ -413,10 +430,10 @@ function layout() {
     LV[1].push(it.inWeek ? { ...wk, o: 1 } : { ...mo, o: 0 });
     LV[2].push({ ...mo, o: it.inMonth ? 1 : .3 });
     LV[3].push({ ...yr, o: 0 });
-    it._z = it.isPt ? 4 : it.done ? 0 : 1 + Math.max(l, ld);
+    it._z = it.isDue ? 6 + (it.foc ? it._dz : 0) : it.isPt ? 4 : it.done ? 0 : 1 + Math.max(l, ld);   // 截止永远在最上面（周视图那根细条不会被日程盖住）
     it._ov = !it.isPt && ((l > 0 && !eq) || (ld > 0 && !eqd));
   }
-  EL.forEach((el, i) => { const it = TL[i]; if (!it) return; setS(el, 'zIndex', String(it._z ?? 1)); el.classList.toggle('ov', !!it._ov); });
+  EL.forEach((el, i) => { const it = TL[i]; if (!it) return; setS(el, 'zIndex', String(it._z ?? 1)); el.classList.toggle('ov', !!it._ov); if (it.isDue) { const w = it.foc ? it._dw : 999; el.classList.toggle('md', w < 180); el.classList.toggle('sm', w < 130); } });
 
   // —— 日 ——
   let tl = '', h0 = '';
@@ -481,7 +498,7 @@ function layout() {
   for (let i = 0; i < 7; i++) {
     const d = addD(WEEK0, i), t = same(d, TODAY), f = same(d, FOC);
     if (i) h1 += `<div class="vl" style="left:${GX + i * cw}px;top:${WTOP}px;bottom:0"></div>`;
-    h1 += `<div class="ch go hit${t ? ' today' : ''}${f ? ' foc' : ''}" style="left:${GX + i * cw + 10}px;top:6px" data-day="${+d}" data-tip="${L(`看 ${mdw(d)} 这一天`, `Open ${mdw(d)}`)}"><b>${d.getDate()}</b>${wdn(i)}</div>`;
+    h1 += `<div class="ch go wk hit${t ? ' today' : ''}${f ? ' foc' : ''}" style="left:${GX + i * cw + 2}px;width:${cw - 4}px;top:1px;height:${WTOP - 3}px" data-day="${+d}" data-tip="${L(`看 ${mdw(d)} 这一天`, `Open ${mdw(d)}`)}"><b>${d.getDate()}</b>${wdn(i)}</div>`;
   }
   if (tInW) h1 += `<div class="nowh" style="left:${GX + todayWd * cw + 2}px;width:${cw - 4}px;top:${yW(NOWH)}px"></div>`;
   layers[1].innerHTML = h1;
@@ -1331,7 +1348,7 @@ function preview() {
   else if (p.s !== null) chips.push(p.e > p.s ? `<span class="chip ed" data-ed="time" data-v="${fmt(p.s)}-${fmt(p.e)}">${fmt(p.s)}–${fmt(p.e)}</span>` : `<span class="chip ed" data-ed="time" data-v="${fmt(p.s)}">${fmt(p.s)}${L(' · 时刻', ' · at')}</span>`);
   else chips.push(`<span class="chip dim">${p.date ? L('没定几点 · 放进那天的待办', 'No time · to-do for that day') : L('不定时间 · 放进待办列表', 'No time · goes to the to-do list')}</span>`);
   if (p.place) chips.push(`<span class="chip ed" data-ed="place" data-v="${esc(p.place)}">${esc(p.place)}</span>`);
-  else if (qin.value.trim() && p.type !== 'due') chips.push(`<span class="chip ed ghost" data-ed="place" data-v="">${L('＋地点', '+ place')}</span>`);
+  else if (qin.value.trim() && p.type !== 'due') chips.push(`<span class="chip ed addpl" data-ed="place" data-v="">${L('＋地点', '+ place')}</span>`);
   if (p.who) chips.push(`<span class="chip ed who" data-ed="who" data-v="${esc(p.who)}">${ICON.who}${esc(p.who)}</span>`);
   if (p.rep) chips.push(`<span class="chip rep">${esc(repText({ rule: p.rep.rule, until: p.rep.until && ymd(p.rep.until), count: p.rep.count }))}</span>`);
   if (!qin.value.trim()) { chips.length = 0; chips.push(`<span class="chip dim">${L('一句话写下要做的事', 'Type what to do')}</span>`, `<button class="chip lnk" data-imp>${L('导入课程表…', 'Import timetable…')}</button>`); }
@@ -1550,19 +1567,20 @@ function revealH(h) {   // 让日视图滚到能看见 h 点
 function dragEv(e, el) {
   const it = ITEMS.find((x) => x.id === +el.dataset.id);
   const lv = Math.round(Z.x);
-  if (!it || Math.abs(Z.x - lv) > .05 || lv > 1 || it.isDue) return;
+  if (!it || Math.abs(Z.x - lv) > .05 || lv > 1) return;
   e.preventDefault();
-  const sx = e.clientX, sy = e.clientY, len = it.e - it.s, s0 = slotAt(stageXY(e)), grab = s0 ? s0.h - it.s : 0;
+  const due = it.isDue, sx = e.clientX, sy = e.clientY, len = due ? 0 : it.e - it.s, s0 = slotAt(stageXY(e)), grab = s0 ? s0.h - (due ? it.dueH : it.s) : 0;
   const zone = layers[0].querySelector('.dropzone');
   let moving = false, slot = null, range = null, toList = false;
   const mv = (ev) => {
     if (!moving) { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return; moving = dragging = true; el.classList.add('lifted'); tip.classList.remove('on'); hidePop(); }
     const p = stageXY(ev);
-    toList = lv === 0 && p.x > G.DX1 + 24;
+    toList = !due && lv === 0 && p.x > G.DX1 + 24;
     zone && zone.classList.toggle('on', toList && it.type === 'todo');
     if (toList) { slot = null; dropGhost(); return; }
     slot = slotAt(p);
-    if (slot) { const s = clamp(snap(slot.h - grab), T0, T1 - len); range = [s, s + len]; showGhost(slot, s, s + len, it.title); }
+    if (slot && due) { const h = clamp(snap(slot.h - grab), T0, 23.75); range = [h, h]; showGhost(slot, h, h, it.title + L(' · 截止', ' · due')); }   // 截止：拖到哪就几点截止
+    else if (slot) { const s = clamp(snap(slot.h - grab), T0, T1 - len); range = [s, s + len]; showGhost(slot, s, s + len, it.title); }
     else { range = null; dropGhost(); }
   };
   const up = () => {
@@ -1577,6 +1595,8 @@ function dragEv(e, el) {
       const td = $(`.td[data-id="${it.id}"]`); if (td) anim(td, [{ background: 'var(--accent-soft)' }, { background: 'transparent' }], { duration: 900 });
       log(L(`「${it.title}」放回了待办列表`, `“${it.title}” is back in the to-do list`)); return;
     }
+    if (slot && range && due) { dropGhost(); const before = snapIt(it); it.date = slot.date; it.dueH = range[0]; rebuild(); if (it.ser) askSeries(it, before);
+      log(L(`「${it.title}」改成 ${dname(it.date)} ${fmt(it.dueH)} 截止`, `“${it.title}” → due ${dname(it.date)} ${fmt(it.dueH)}`)); return; }
     if (slot && range) { dropGhost(); schedule(it, slot.date, range[0], range[1]); return; }
     dropGhost(); log(L('没放到时间轴上，取消', 'Not dropped on the timeline → cancelled'));
   };
@@ -1702,6 +1722,15 @@ function syncPop(it, skip) {
 // 整行都算，不只是时长那几个字——滚一格时间文字变长，时长会被挤走，鼠标就不在上面了
 pop.addEventListener('wheel', (e) => {
   const row = e.target.closest?.('.row'), f = row?.querySelector('[data-f="dur"]');
+  const dueIt = popId !== null && row?.querySelector('[data-f="when"]') && !row.contains(document.activeElement) && ITEMS.find((x) => x.id === popId && x.isDue);
+  if (dueIt) {   // 截止：滚一格挪 15 分钟（Shift 5 分钟）
+    e.preventDefault(); e.stopPropagation();
+    const st = e.shiftKey ? 1 / 12 : .25, h = clamp(Math.round(dueIt.dueH / st) * st + (e.deltaY > 0 ? st : -st), 0, 23.98);
+    if (Math.abs(h - dueIt.dueH) < 1e-6) return;
+    dueIt.dueH = h; rebuild(); derive(dueIt); syncPop(dueIt);
+    clearTimeout(pop._lt); pop._lt = setTimeout(() => log(L(`「${dueIt.title}」改成 ${fmt(h)} 截止`, `“${dueIt.title}” → due ${fmt(h)}`)), 400);
+    return;
+  }
   if (!f || popId === null || row.contains(document.activeElement)) return;
   const it = ITEMS.find((x) => x.id === popId); if (!it || it.isDue) return;
   e.preventDefault(); e.stopPropagation();

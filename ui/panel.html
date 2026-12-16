@@ -132,6 +132,7 @@
   .mlab { cursor: pointer; }
   .ch.go { cursor: pointer; padding: 2px 8px; margin: -2px 0 0 -8px; border-radius: 8px; transition: background-color .2s; }
   .ch.go:hover { background: var(--today-col); }
+  .ch.go.wk { margin: 0; padding: 0 8px; box-sizing: border-box; align-items: center; }   /* 周视图：整列表头都能点 */
   .ch.foc:not(.today) b { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
   .cell.foc:not(.today) .n { box-shadow: inset 0 0 0 1.5px var(--ink); }
   /* 悬停时：鼠标所在的具体时间 */
@@ -192,6 +193,13 @@
   .ev.due.done { background: var(--chip); color: var(--muted); }
   .ev.due.done .ck circle { stroke: var(--ink); }
   .ev.due.bar { padding: 0; }
+  .ev.due:not(.bar) { box-shadow: -6px 0 12px -6px rgba(0,0,0,.28); }   /* 叠在一起时分得清前后张 */
+  .ev.due:not(.bar):hover { z-index: 40 !important; }
+  .ev.due i { font-style: normal; }
+  .ev.due.md .dh i { display: none; }                                    /* 变短了：先省掉「截止」两个字 */
+  .ev.due.sm { padding-left: 25px; }                                     /* 再短：只留勾和名字，几点看它在哪一格 */
+  .ev.due.sm .ck { left: 5px; }
+  .ev.due.sm .dh { display: none; }                     /* 叠着的那张：鼠标放上去就翻到最上面 */
   .ev.due.bar.done { background: rgba(var(--ink-rgb), .2); }
   .ev.pop { z-index: 9 !important; }
   /* 叠在别的块上面的：描一圈底色，分得清 */
@@ -393,7 +401,7 @@
   #qa .chip.ed:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
   #qa .chip.ed:active { transform: scale(.95); }
   #qa .chip.ed.on { box-shadow: inset 0 0 0 1.5px var(--ink); }
-  #qa .chip.ghost { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px dashed var(--line-2); border: 1px dashed var(--line-2); }
+  #qa .chip.addpl { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px dashed var(--line-2); border: 1px dashed var(--line-2); }
   #qa .chipin { height: 24px; box-sizing: border-box; border: 0; border-radius: 7px; padding: 0 8px; background: var(--bg); box-shadow: 0 0 0 1.5px var(--ink); font: inherit; font-size: 12px; color: var(--text); outline: none;
                 animation: chipIn .25s cubic-bezier(.2,1.3,.4,1); }
   #qa .chip.lnk { border: 0; font: inherit; font-size: 12px; cursor: pointer; background: transparent; color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
