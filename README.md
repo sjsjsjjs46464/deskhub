@@ -43,6 +43,7 @@ Windows 10/11 only. Everything stays on your computer: no account, no cloud, no 
 - Apps that only **flash their taskbar button** (such as WeChat) still get a card. DeskHub only listens to the taskbar broadcast. It never injects into, hooks or talks to those apps.
 - **AI agent alerts**: a card when a [T3 Code](https://github.com/pingdotgg/t3code) chat or a Claude Code session finishes. No card if you are already looking at that chat.
 - Waits while you are in a full-screen game or presentation, then shows what you missed.
+- **Never lose a card you didn't see**: cards that time out untouched tuck into a thin edge on the right of the screen (one layer per app) for 30 seconds. Point at it and they all slide back out.
 
 ## Install
 

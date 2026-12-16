@@ -70,8 +70,9 @@ api.on('font', setFont);
 // ---------- 告诉 Rust 哪些区域是卡片：鼠标在上面才接收点击，其余穿透 ----------
 let lastRects = '', reporting = false;
 function reportRects() {
-  const els = [...stack.querySelectorAll('.deck:not(.gone)')];
+  const els = [...stack.querySelectorAll('.deck:not(.gone):not(.tucked)')];
   if (pill.classList.contains('on')) els.push(pill);
+  if (tray) els.push(tray);
   const rects = els.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 1)
     .map((r) => [r.left - 6, r.top - 4, r.width + 12, r.height + 10].map(Math.round));
   const sig = JSON.stringify(rects);
@@ -226,7 +227,7 @@ function makeDeck(key) {
   const deck = { key, el, vp: el.querySelector('.vp'), more: el.querySelector('.more'), sheet: el.querySelector('.sheet'), ghead: gh,
     gbadge: gh.querySelector('.badge'), gapp: gh.querySelector('.app'), gn: gh.querySelector('.gn'), gx: gh.querySelector('.gx'),
     cards: [], msgs: [], sy: 0, countEl, shown: 0, rolling: false };
-  el.addEventListener('mouseenter', () => { clearTimeout(deck.trimT); el.classList.add('open'); place(deck); });
+  el.addEventListener('mouseenter', () => { deck.touched = true; clearTimeout(deck.trimT); el.classList.add('open'); place(deck); });
   el.addEventListener('mouseleave', () => {
     el.classList.remove('open', 'wheeling'); clearTimeout(deck.snapT); deck.sy = 0; place(deck);
     deck.trimT = setTimeout(() => trim(deck), MOVE.duration);
@@ -347,7 +348,7 @@ function reveal(d) {
 function layoutDecks() {
   const lim = stack.classList.contains('all') ? Infinity : MAX_DECKS;
   const hid = [];
-  order.forEach((k, i) => {
+  order.filter((k) => !decks.get(k).tucked).forEach((k, i) => {
     const d = decks.get(k);
     if (i < lim) { if (d.hidden) reveal(d); }
     else { if (!d.hidden) conceal(d); hid.push(d); }
@@ -400,8 +401,74 @@ function arm(deck, ms = deck.msgs.some(isAI) ? LIFE_AI : LIFE) {
   deck.dieAt = Date.now() + ms;
   deck.lifeT = setTimeout(function tick() {
     if (stack.matches(':hover')) { deck.dieAt = Date.now() + 1500; deck.lifeT = setTimeout(tick, 1500); return; }
-    dismiss(deck.key, 'right');
+    if (!deck.touched && !deck.revived) tuck(deck); else dismiss(deck.key, 'right');
   }, ms);
+}
+
+// ---------- 没看见就收回去的：都收进屏幕右上角同一条小边，叠几层表示收了几个；30 秒内鼠标划过去，全部重新弹出来 ----------
+// 你碰过的（鼠标进去过、点过）不留；从小边弹回来的那次，按「看过了」走：鼠标离开几秒就彻底收走
+const TUCK_MS = 30000;
+let tray = null;
+function drawTray() {
+  const n = [...decks.values()].filter((d) => d.tucked).length;
+  if (!n) {
+    if (tray && !tray._out) { const t = tray; t._out = true; tray = null;
+      const a = anim(t, [{ transform: 'none' }, { transform: 'translateX(100%)' }], { duration: 200, easing: 'cubic-bezier(.4,0,.7,.2)', fill: 'forwards' });
+      (a ? a.finished : Promise.resolve()).then(() => t.remove(), () => t.remove()); }
+    return;
+  }
+  if (!tray) {
+    tray = document.createElement('div'); tray.id = 'tray';
+    document.body.appendChild(tray);
+    anim(tray, [{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 360, delay: 200, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
+    tray.addEventListener('mouseenter', untuckAll);
+  }
+  const hot = [...decks.values()].some((d) => d.tucked && d.msgs.some((m) => m.failed || m.due));
+  tray.classList.toggle('hot', hot);
+  const k = Math.min(n, 4);
+  tray.style.top = stack.getBoundingClientRect().top + 'px';
+  tray.style.height = H * .55 + 'px';   // 短短一截；条都一样长，越往里越淡
+  if (tray._n !== k) { tray._n = k; tray.innerHTML = Array.from({ length: k }, (_, i) => `<i style="right:${i * 4}px;opacity:${[1, .62, .4, .25][i]}"></i>`).join('');
+    anim(tray, [{ transform: 'translateX(-3px)' }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.22,1,.36,1)' }); }
+  startReport();
+}
+function tuck(deck) {
+  deck.tucked = true;
+  clearTimeout(deck.lifeT);
+  deck.el.classList.add('tucked');
+  deck.el.style.pointerEvents = 'none';
+  const outs = deck.cards.filter((c) => +c.style.opacity > 0).map((c, i) =>
+    anim(c, [{ transform: c.style.transform, opacity: c.style.opacity }, { transform: `translateX(calc(100% + 28px)) ${c.style.transform}`, opacity: 0 }], { duration: 280, easing: 'cubic-bezier(.4,0,.7,.2)', delay: i * 30, fill: 'forwards' }));
+  // 滑走以后这一叠让出位置，下面的往上补
+  Promise.all(outs.map((a) => a?.finished)).then(() => { if (deck.tucked) { flip(() => { deck.el.classList.add('gone'); layoutDecks(); }); outs.forEach((a) => a?.cancel()); } }, () => {});
+  deck.stripT = setTimeout(() => dismiss(deck.key, 'right'), TUCK_MS);
+  drawTray();
+}
+// 一叠从小边回来（revived：是你划出来的，按「看过了」收）
+function untuck(deck, revived) {
+  if (!deck.tucked) return;
+  deck.tucked = false; deck.revived = revived; deck.touched = false;
+  clearTimeout(deck.stripT);
+  deck.el.getAnimations().forEach((a) => a.cancel());
+  deck.cards.forEach((c) => c.getAnimations().forEach((a) => a.cancel()));
+  deck.el.classList.remove('tucked', 'gone');
+  deck.el.style.pointerEvents = '';
+  deck.hidden = false;
+  deck.cards.filter((c) => +c.style.opacity > 0).forEach((c, i) => {
+    anim(c, [{ transform: 'translateX(calc(100% + 24px))' }, { transform: 'none' }], { duration: ENTER.duration, easing: ENTER.easing, delay: i * 30, composite: 'add' });
+    anim(c, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)', delay: i * 30, fill: 'backwards' });
+  });
+  if (revived) arm(deck, 4000);   // 划出来以后：鼠标不放上去，4 秒收走；放上去就等你看完（离开后 2 秒）
+}
+// 鼠标划到小边：收着的全部出来，跟划到「还有 N 个应用」一样整片展开
+function untuckAll() {
+  const ds = [...decks.values()].filter((d) => d.tucked);
+  if (!ds.length) return;
+  stack.classList.add('all');
+  flip(() => { for (const d of ds) untuck(d, true); layoutDecks(); });
+  drawTray();
+  // 划出来了但鼠标一直没进通知区：到时候把「全部展开」也收回来（进去过的话，离开时原来的逻辑会收）
+  setTimeout(function chk() { if (stack.matches(':hover')) return; if (stack.classList.contains('all')) { stack.classList.remove('all'); flip(layoutDecks); } }, 4300);
 }
 stack.addEventListener('mouseenter', () => { hoverAt = Date.now(); });
 stack.addEventListener('mouseleave', () => {
@@ -412,6 +479,8 @@ stack.addEventListener('mouseleave', () => {
 function push(key, m) {
   const isNew = !decks.has(key);
   const deck = decks.get(key) || makeDeck(key);
+  if (deck.tucked) { untuck(deck, false); deck.hidden = true; drawTray(); }   // hidden：下面按「藏着的来新消息」挪到最上面再进场
+  deck.revived = false; deck.touched = deck.el.matches(':hover');   // 来新的了：重新算你有没有看到
   // 同一个对话的旧消息先拿掉，只留最新的（任务栏闪光那种只知道「有新消息」的不合并：每来一次叠一张、数字加一）
   if (m.target && !m.source.startsWith('win:')) {
     const j = deck.msgs.findIndex((x) => x.target === m.target);
@@ -487,6 +556,7 @@ function dismiss(key, how) {
   deck.el.style.pointerEvents = 'none';
   const finish = () => { deck.el.remove(); layoutDecks(); if (!decks.size) { pill.classList.remove('on'); api.empty(); } };
   if (deck.hidden) { finish(); return; }
+  if (deck.tucked) { clearTimeout(deck.stripT); deck.tucked = false; deck.el.remove(); layoutDecks(); drawTray(); if (!decks.size) { pill.classList.remove('on'); api.empty(); } return; }
   const live = deck.cards.filter((c) => +c.style.opacity > 0);
   const outs = live.map((c, i) => how === 'accept'
     ? anim(c, [{ opacity: c.style.opacity, transform: c.style.transform }, { opacity: 0, transform: c.style.transform + ' scale(.96)' }], { duration: 220, easing: 'cubic-bezier(.4,0,.7,.2)', delay: i * 20, fill: 'forwards' })
