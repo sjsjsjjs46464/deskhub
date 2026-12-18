@@ -1,8 +1,12 @@
 # DeskHub
 
+[![Release](https://img.shields.io/github/v/release/sjsjsjjs46464/deskhub?label=release)](https://github.com/sjsjsjjs46464/deskhub/releases/latest) [![Downloads](https://img.shields.io/github/downloads/sjsjsjjs46464/deskhub/total)](https://github.com/sjsjsjjs46464/deskhub/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey) [![Stars](https://img.shields.io/github/stars/sjsjsjjs46464/deskhub?style=social)](https://github.com/sjsjsjjs46464/deskhub/stargazers)
+
 **English** · [简体中文](README.zh-CN.md)
 
 **A pull-down calendar and one notification corner for your Windows desktop.** Type a plan in plain words and it lands on your calendar. Messages from every app, plus "your AI agent is done" alerts, stack up in one tidy corner.
+
+**[⬇ Download the installer (Windows)](https://github.com/sjsjsjjs46464/deskhub/releases/latest)** · free, open source, no account
 
 Windows 10/11 only. Everything stays on your computer: no account, no cloud, no telemetry.
 
@@ -88,3 +92,7 @@ DeskHub makes no network requests. The only local port it opens is `127.0.0.1:47
 ## License
 
 [MIT](LICENSE). Line icons from [Tabler Icons](https://github.com/tabler/tabler-icons) (MIT).
+
+---
+
+⭐ If it saves you time, a star helps other people find it.

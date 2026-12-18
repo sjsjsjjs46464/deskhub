@@ -1,8 +1,12 @@
 # DeskHub
 
+[![Release](https://img.shields.io/github/v/release/sjsjsjjs46464/deskhub?label=release)](https://github.com/sjsjsjjs46464/deskhub/releases/latest) [![Downloads](https://img.shields.io/github/downloads/sjsjsjjs46464/deskhub/total)](https://github.com/sjsjsjjs46464/deskhub/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey) [![Stars](https://img.shields.io/github/stars/sjsjsjjs46464/deskhub?style=social)](https://github.com/sjsjsjjs46464/deskhub/stargazers)
+
 [English](README.md) · **简体中文**
 
 **Windows 桌面上的下拉日程面板 + 统一通知角。** 用一句话写下安排，它自己认出日子、钟点、地点和人；各个软件的消息、AI 跑完的提醒，都收在右上角整整齐齐的一叠卡片里。
+
+**[⬇ 下载安装包（Windows）](https://github.com/sjsjsjjs46464/deskhub/releases/latest)** · 免费开源，不用注册
 
 只支持 Windows 10/11。所有东西都在你自己电脑上：不用注册、不联网、不收集任何数据。
 
@@ -88,3 +92,7 @@ DeskHub 不发任何网络请求。唯一打开的本地端口是 `127.0.0.1:476
 ## 协议
 
 [MIT](LICENSE)。线条图标来自 [Tabler Icons](https://github.com/tabler/tabler-icons)（MIT）。
+
+---
+
+⭐ 觉得好用的话点个 Star，能让更多人看到它。
