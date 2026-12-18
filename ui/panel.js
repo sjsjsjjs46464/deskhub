@@ -327,6 +327,10 @@ function makeEl(it) {
 
 const POOL = new Map();   // 日程 id → 它的块
 function rebuild() {
+  // 截止已经过了 15 天的：直接删掉（只管截止，别的不动）
+  const cut15 = +NOW - 15 * DAY;
+  if (loaded && ITEMS.some((it) => it.type === 'todo' && it.date && it.s === null && it.dueH !== null && +it.date + it.dueH * 36e5 < cut15))
+    ITEMS = ITEMS.filter((it) => !(it.type === 'todo' && it.date && it.s === null && it.dueH !== null && +it.date + it.dueH * 36e5 < cut15));
   persist(); computeYear();
   for (const it of ITEMS) { it.next = false; if (it.date) derive(it); }
   TL = ITEMS.filter((it) => onTL(it) && it.inGrid);
@@ -458,13 +462,22 @@ function layout() {
   // 右边：待办
   const RAIL = 40, RX = DX1 + 48, RW = W - RX - RAIL - 8;
   const dueOf = (it) => it.type === 'todo' && it.date && it.s === null && it.dueH !== null;
-  const tds = ITEMS.filter((it) => it.type === 'todo' && !dueOf(it) && (it.date === null || it.foc));
+  // 排了时刻的待办：时间一过（左边时间轴上已经过去了），右边就不再列它
+  const gone = (it) => it.s !== null && (it.date < TODAY || (same(it.date, TODAY) && Math.max(it.s, it.e ?? it.s) <= NOWH));
+  const tds = ITEMS.filter((it) => it.type === 'todo' && !dueOf(it) && (it.date === null || it.foc) && !gone(it));
   // 截止：所有日子的都列出来；已经勾掉的旧截止就不留了
   const dues = ITEMS.filter((it) => dueOf(it) && (!it.done || it.date >= TODAY));
-  const rank = (it) => it.s !== null ? 0 : 1;
-  tds.sort((a, b) => !!a.done - !!b.done || (a.done ? 0 : (b.pri || 0) - (a.pri || 0)) || rank(a) - rank(b) || (a.s ?? 99) - (b.s ?? 99) || (a.date ?? 0) - (b.date ?? 0));
-  dues.sort((a, b) => !!a.done - !!b.done || a.date - b.date || a.dueH - b.dueH || (b.pri || 0) - (a.pri || 0));
-  const doneN = tds.filter((t) => t.done).length, lateN = dues.filter((t) => !t.done && (t.date < TODAY || (same(t.date, TODAY) && t.dueH < NOWH))).length;
+  // 隐藏分：当天（没定时刻）的待办 +0.5，同样星数时排在没日子的前面，但不显示出来、也不会盖过多一颗星的
+  const score = (it) => priOf(it) + (it.date && it.s === null ? .5 : 0);
+  // 同样分数时：没定时刻的在前，排了时刻的在后（时刻待办默认 0 星，本来就最低）
+  const rank = (it) => it.s !== null ? 1 : 0;
+  tds.sort((a, b) => !!a.done - !!b.done || (a.done ? 0 : score(b) - score(a)) || rank(a) - rank(b) || (a.s ?? 99) - (b.s ?? 99) || (a.date ?? 0) - (b.date ?? 0));
+  // 截止：没过的按时间 → 勾掉的 → 已经过了的（划掉，放最最下面，越近过期的越靠上）
+  // 只有过了 24 点（截止那天已经过去）才算「过期」：划掉、沉底。当天时间过了的还在原位
+  const lateOf = (t) => !t.done && t.date < TODAY;
+  const dgrp = (t) => lateOf(t) ? 2 : t.done ? 1 : 0;
+  dues.sort((a, b) => dgrp(a) - dgrp(b) || (dgrp(a) === 2 ? (b.date - a.date || b.dueH - a.dueH) : (a.date - b.date || a.dueH - b.dueH)) || priOf(b) - priOf(a));
+  const doneN = tds.filter((t) => t.done).length, lateN = dues.filter(lateOf).length;
   h0 += `<div class="todo-h" style="left:${RX + 10}px;top:4px"><b>${L('待办', 'To-do')}</b><span id="tdcount">${L(`已完成 ${doneN} / ${tds.length}`, `${doneN} / ${tds.length} done`)}</span></div>`;
   // 空档建议：找第一个放得下的待办
   G.sug = null;
@@ -477,15 +490,15 @@ function layout() {
   const LH = Math.round(AV / 2), LH2 = AV - LH;
   const LTOP2 = LTOP + LH + HD2;
   const tdRow = (t, i) => {
-    let mt = '', hot = false;
+    let mt = '', hot = false, lateCls = false;
     if (t.s !== null) mt = fmt(t.s);
     else if (dueOf(t)) {
-      const late = !t.done && (t.date < TODAY || (same(t.date, TODAY) && t.dueH < NOWH));
-      mt = (late ? L('已过 · ', 'Overdue · ') : '') + `${dname(t.date)} ${fmt(t.dueH)}`;
-      hot = !t.done && (late || same(t.date, TODAY));
+      const late = !t.done && t.date < TODAY, passed = !t.done && same(t.date, TODAY) && t.dueH < NOWH;
+      mt = (late || passed ? L('已过 · ', 'Overdue · ') : '') + `${dname(t.date)} ${fmt(t.dueH)}`;
+      hot = !t.done && same(t.date, TODAY); lateCls = late;
     }
     else if (t.est) mt = L('约 ', '~') + dur(t.est);
-    return `<div class="td hit${t.done ? ' done' : ''}" data-id="${t.id}" style="left:6px;width:${RW}px;top:${4 + i * 36}px">${CK}<span class="tt">${esc(t.title)}</span>${starsHTML(t, 'tstars')}<span class="mt${hot ? ' hot' : ''}">${mt}</span><button class="tdx" data-tdx title="${L('删除', 'Delete')}"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></button><span class="grip"></span></div>`;
+    return `<div class="td hit${t.done ? ' done' : ''}${lateCls ? ' late' : ''}" data-id="${t.id}" style="left:6px;width:${RW}px;top:${4 + i * 36}px">${CK}<span class="tt">${esc(t.title)}</span>${starsHTML(t, 'tstars')}<span class="mt${hot ? ' hot' : ''}">${mt}</span><button class="tdx" data-tdx title="${L('删除', 'Delete')}"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></button><span class="grip"></span></div>`;
   };
   h0 += `<div class="tdclip" data-k="0" style="left:${RX - 6}px;width:${RW + 16}px;top:${LTOP}px;height:${LH}px"><div class="tdscr" style="height:${c1}px">${tds.length ? tds.map(tdRow).join('') : `<div class="tdempty">${L('这天没有待办', 'Nothing to do')}</div>`}</div><div class="tdbar"></div></div>`;
   {
@@ -1666,9 +1679,11 @@ const ICON = {
 const longDur = (h) => { const m = Math.round(Math.abs(h) * 60); if (m < 60) return m + L(' 分钟', ' min'); if (m < 1440) return Math.floor(m / 60) + L(' 小时', ' hr') + (m % 60 ? ' ' + (m % 60) + L(' 分', ' min') : ''); return Math.round(m / 1440) + L(' 天', ' days'); };
 const STAR = '<svg viewBox="0 0 12 12"><path d="M6 1.2l1.45 3 3.3.42-2.43 2.28.62 3.27L6 8.6 3.06 10.17l.62-3.27L1.25 4.62l3.3-.42z"/></svg>';
 // 一排 5 颗星：点第几颗就是几星，再点同一颗 = 清掉
-const starsHTML = (it, cls) => `<span class="${cls}" title="${L('重要程度：点星星打分，再点一次清掉', 'Priority: click a star, click again to clear')}">${[1, 2, 3, 4, 5].map((k) => `<button data-star="${k}" class="${k <= (it.pri || 0) ? 'on' : ''}">${STAR}</button>`).join('')}</span>`;
+// 星数：没打过分的，不定时刻的待办默认 2 星；排了时刻的、截止的默认 0 星（最低）
+const priOf = (it) => it.pri ?? (it.type === 'todo' && it.s === null && it.dueH === null ? 2 : 0);
+const starsHTML = (it, cls) => `<span class="${cls}" title="${L('重要程度：点星星打分，再点一次清掉', 'Priority: click a star, click again to clear')}">${[1, 2, 3, 4, 5].map((k) => `<button data-star="${k}" class="${k <= priOf(it) ? 'on' : ''}">${STAR}</button>`).join('')}</span>`;
 function setStars(it, k) {
-  it.pri = (it.pri || 0) === k ? undefined : k;
+  it.pri = priOf(it) === k ? 0 : k;   // 再点同一颗 = 清成 0 星（不会再回到默认 2 星）
   if (popId === it.id) { pop.innerHTML = popHTML(it); glass(pop, { r: 18 }); }
   reorderTodos();
   log(it.pri ? L(`「${it.title}」${it.pri} 星`, `“${it.title}” ${it.pri} star${it.pri > 1 ? 's' : ''}`) : L(`「${it.title}」清掉了星星`, `“${it.title}” stars cleared`));

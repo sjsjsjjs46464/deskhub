@@ -242,6 +242,9 @@
   .todo-h b { font-size: 15px; font-weight: 650; }
   .todo-h span { font-size: 12px; color: var(--muted); }
   .tdempty { position: absolute; left: 16px; top: 12px; font-size: 12px; color: var(--muted); opacity: .7; }
+  /* 过了的截止：划掉、变淡，沉到最下面 */
+  .td.late .tt, .td.late .mt { text-decoration: line-through; text-decoration-color: rgba(var(--ink-rgb), .45); color: var(--muted); }
+  .td.late .tstars { opacity: .5; }
   .todo-h em { font-style: normal; color: #e0552a; }
   /* 下面「截止」那块和上面的待办隔开一条细线 */
   .due-h::before { content: ""; position: absolute; left: -16px; right: 0; top: -9px; height: 1px; background: rgba(var(--ink-rgb), .14); }
