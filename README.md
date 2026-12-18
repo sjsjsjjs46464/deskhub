@@ -40,6 +40,7 @@ Windows 10/11 only. Everything stays on your computer: no account, no cloud, no 
 - **Repeating events**: "Gym every Mon and Thu 7pm", "每周三下午三点上高数 共 16 周".
 - **Day / week / month / year** with smooth zoom. The year view shows how busy each day is.
 - **Drag a to-do onto the timeline** to give it a time. Click anything to edit it in place.
+- **The day view's right side splits in two**: today's to-dos on top (rate them 1–5 stars; checked ones sink to the bottom), every deadline across all days below. Each half scrolls on its own.
 - **Reminders**: a card pops up before an event starts and on the day something is due.
 
 **Notification corner**

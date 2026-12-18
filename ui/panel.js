@@ -268,7 +268,7 @@ setFocus(TODAY);
 // 存盘：只存基本字段；内容没变不写；写盘稍微攒一下
 const ymd = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null);
 const fromYmd = (t) => { if (!t) return null; const [y, m, dd] = t.split('-').map(Number); return new Date(y, m - 1, dd); };
-const KEYS = ['id', 'type', 'title', 'place', 's', 'e', 'dueH', 'done', 'est', 'src', 'ser'];
+const KEYS = ['id', 'type', 'title', 'place', 'who', 'pri', 's', 'e', 'dueH', 'done', 'est', 'src', 'ser'];
 function serialize() {
   return JSON.stringify({ v: 1, series: SERIES, items: ITEMS.map((it) => { const o = { date: ymd(it.date) }; for (const k of KEYS) if (it[k] !== undefined && it[k] !== null && it[k] !== '') o[k] = it[k]; return o; }) });
 }
@@ -457,27 +457,44 @@ function layout() {
   h0 += `<div class="dclip" style="width:${DX1 + 24}px;height:${H}px"><div class="dscr" style="height:${yD(24) + 14}px">${tl}</div></div>`;
   // 右边：待办
   const RAIL = 40, RX = DX1 + 48, RW = W - RX - RAIL - 8;
-  const tds = ITEMS.filter((it) => it.type === 'todo' && (it.date === null || it.foc || (it.isDue && it.inWeek && it.date >= FOC)));
-  const rank = (it) => it.done ? 9 : it.s !== null ? 0 : it.isDue ? 1 : 2;
-  tds.sort((a, b) => rank(a) - rank(b) || (a.s ?? 99) - (b.s ?? 99) || (a.date ?? 0) - (b.date ?? 0));
-  const doneN = tds.filter((t) => t.done).length;
+  const dueOf = (it) => it.type === 'todo' && it.date && it.s === null && it.dueH !== null;
+  const tds = ITEMS.filter((it) => it.type === 'todo' && !dueOf(it) && (it.date === null || it.foc));
+  // 截止：所有日子的都列出来；已经勾掉的旧截止就不留了
+  const dues = ITEMS.filter((it) => dueOf(it) && (!it.done || it.date >= TODAY));
+  const rank = (it) => it.s !== null ? 0 : 1;
+  tds.sort((a, b) => !!a.done - !!b.done || (a.done ? 0 : (b.pri || 0) - (a.pri || 0)) || rank(a) - rank(b) || (a.s ?? 99) - (b.s ?? 99) || (a.date ?? 0) - (b.date ?? 0));
+  dues.sort((a, b) => !!a.done - !!b.done || a.date - b.date || a.dueH - b.dueH || (b.pri || 0) - (a.pri || 0));
+  const doneN = tds.filter((t) => t.done).length, lateN = dues.filter((t) => !t.done && (t.date < TODAY || (same(t.date, TODAY) && t.dueH < NOWH))).length;
   h0 += `<div class="todo-h" style="left:${RX + 10}px;top:4px"><b>${L('待办', 'To-do')}</b><span id="tdcount">${L(`已完成 ${doneN} / ${tds.length}`, `${doneN} / ${tds.length} done`)}</span></div>`;
   // 空档建议：找第一个放得下的待办
   G.sug = null;
-  const inbox = tds.filter((t) => !t.done && t.s === null && !t.isDue);
+  const inbox = tds.filter((t) => !t.done && t.s === null);
   outer: for (const t of inbox) for (const [a, b] of future) if (b - a >= (t.est || .5)) { G.sug = { t, s: a, e: a + (t.est || .5) }; break outer; }
-  // 待办列表：全部画出来，放不下就在框里滚
-  const LTOP = 32, LH = (G.sug ? H - 106 : H - 34) - LTOP, inH = tds.length * 36 + 8;
-  let rows = '';
-  tds.forEach((t, i) => {
+  // 两块各自放不下就在自己框里滚；高度按内容分，内容少的那块让给另一块
+  const LTOP = 32, BOT = G.sug ? H - 106 : H - 34, HD2 = 34, AV = BOT - LTOP - HD2;
+  const c1 = tds.length * 36 + 8, c2 = dues.length * 36 + 8;
+  // 正中间一条分割线：上半当天，下半全局截止
+  const LH = Math.round(AV / 2), LH2 = AV - LH;
+  const LTOP2 = LTOP + LH + HD2;
+  const tdRow = (t, i) => {
     let mt = '', hot = false;
     if (t.s !== null) mt = fmt(t.s);
-    else if (t.isDue) { mt = t.foc ? L(`${isT ? '今晚' : '当天'} ${fmt(t.dueH)} 截止`, `Due${isT ? ' tonight' : ''} ${fmt(t.dueH)}`) : L(`周${WD[t.wd]}截止`, `Due ${WD_EN[t.wd]}`); hot = t.today && !t.done; }
+    else if (dueOf(t)) {
+      const late = !t.done && (t.date < TODAY || (same(t.date, TODAY) && t.dueH < NOWH));
+      mt = (late ? L('已过 · ', 'Overdue · ') : '') + `${dname(t.date)} ${fmt(t.dueH)}`;
+      hot = !t.done && (late || same(t.date, TODAY));
+    }
     else if (t.est) mt = L('约 ', '~') + dur(t.est);
-    rows += `<div class="td hit${t.done ? ' done' : ''}" data-id="${t.id}" style="left:6px;width:${RW}px;top:${4 + i * 36}px">${CK}<span class="tt">${esc(t.title)}</span><span class="mt${hot ? ' hot' : ''}">${mt}</span><span class="grip"></span></div>`;
-  });
-  h0 += `<div class="tdclip" style="left:${RX - 6}px;width:${RW + 16}px;top:${LTOP}px;height:${LH}px"><div class="tdscr" style="height:${inH}px">${rows}</div><div class="tdbar"></div></div>`;
-  Object.assign(G, { LX0: RX - 6, LX1: W - RAIL, LTOP, LH, LIN: inH, TMAX: Math.max(0, inH - LH) });
+    return `<div class="td hit${t.done ? ' done' : ''}" data-id="${t.id}" style="left:6px;width:${RW}px;top:${4 + i * 36}px">${CK}<span class="tt">${esc(t.title)}</span>${starsHTML(t, 'tstars')}<span class="mt${hot ? ' hot' : ''}">${mt}</span><button class="tdx" data-tdx title="${L('删除', 'Delete')}"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></button><span class="grip"></span></div>`;
+  };
+  h0 += `<div class="tdclip" data-k="0" style="left:${RX - 6}px;width:${RW + 16}px;top:${LTOP}px;height:${LH}px"><div class="tdscr" style="height:${c1}px">${tds.length ? tds.map(tdRow).join('') : `<div class="tdempty">${L('这天没有待办', 'Nothing to do')}</div>`}</div><div class="tdbar"></div></div>`;
+  {
+    h0 += `<div class="todo-h due-h" style="left:${RX + 10}px;width:${RW - 10}px;top:${LTOP + LH + 8}px"><b>${L('截止', 'Deadlines')}</b><span>${L(`全部 ${dues.length} 项`, `${dues.length} in total`)}${lateN ? `<em>${L(` · 已过 ${lateN}`, ` · ${lateN} overdue`)}</em>` : ''}</span></div>`;
+    h0 += `<div class="tdclip" data-k="1" style="left:${RX - 6}px;width:${RW + 16}px;top:${LTOP2}px;height:${LH2}px"><div class="tdscr" style="height:${c2}px">${dues.length ? dues.map(tdRow).join('') : `<div class="tdempty">${L('没有截止的事', 'No deadlines')}</div>`}</div><div class="tdbar"></div></div>`;
+  }
+  G.LS = [{ x0: RX - 6, x1: W - RAIL, top: LTOP, h: LH, inH: c1, max: Math.max(0, c1 - LH) }];
+  G.LS.push({ x0: RX - 6, x1: W - RAIL, top: LTOP2, h: LH2, inH: c2, max: Math.max(0, c2 - LH2) });
+  Object.assign(G, { LX0: RX - 6, LX1: W - RAIL, LTOP, LH, LIN: c1, TMAX: G.LS[0].max });
   // 最右边一条：鼠标在这里滚轮 = 切换 日 / 周 / 月 / 年（待办再多也有地方切）
   h0 += `<div class="vrail hit" style="left:${W - RAIL}px;width:${RAIL}px;top:${LTOP}px;height:${H - LTOP - 4}px" title="${L('在这里滚动滚轮：切换 日 / 周 / 月 / 年', 'Scroll here to switch Day / Week / Month / Year')}">`
      + (EN ? ['D', 'W', 'M', 'Y'] : ['日', '周', '月', '年']).map((t, k) => `<button data-go="${k}"${k === 0 ? ' class="on"' : ''}>${t}</button>`).join('')
@@ -490,6 +507,7 @@ function layout() {
   if (dsGoal === null) dsGoal = clamp(yD(isT ? NOWH - 3 : (busy.length ? busy[0][0] : 9) - 1) - DTOP, 0, DMAX); else dsGoal = clamp(dsGoal, 0, DMAX);
   DSM.set(clamp(DSM.id ? DSM.x : dsGoal, 0, DMAX));
   tsGoal = clamp(tsGoal, 0, G.TMAX); TSM.set(tsGoal);
+  tsGoal2 = clamp(tsGoal2, 0, G.LS[1]?.max || 0); TSM2.set(tsGoal2);
 
   // —— 周 ——
   let h1 = tInW ? `<div class="colbg" style="left:${GX + todayWd * cw}px;width:${cw}px;top:0;bottom:0"></div>` : '';
@@ -616,19 +634,20 @@ function applyDS(x) {
 }
 const DSM = new Motion(0, applyDS);
 // 待办列表滚动
-let tsGoal = 0;
-function applyTS(x) {
-  const clip = layers[0].querySelector('.tdclip'); if (!clip) return;
+// 两块：0 = 当天待办，1 = 全部截止；各滚各的
+let tsGoal = 0, tsGoal2 = 0;
+function applyTS(k, x) {
+  const clip = layers[0].querySelector(`.tdclip[data-k="${k}"]`), g = G.LS?.[k]; if (!clip || !g) return;
   clip.firstChild.style.transform = `translate3d(0,${-x.toFixed(1)}px,0)`;
-  const m = G.TMAX;
+  const m = g.max;
   clip.style.setProperty('--ft', (m && x > 1 ? Math.min(28, x) : 0) + 'px');
   clip.style.setProperty('--fb', (m && x < m - 1 ? Math.min(28, m - x) : 0) + 'px');
   const bar = clip.lastChild;
-  if (m > 0) { const th = Math.max(24, G.LH * G.LH / G.LIN), y = (G.LH - th) * (x / m);
+  if (m > 0) { const th = Math.max(24, g.h * g.h / g.inH), y = (g.h - th) * (x / m);
     bar.style.cssText = `right:2px;top:${y.toFixed(1)}px;height:${th.toFixed(1)}px`; }
   bar.classList.toggle('on', m > 0);
 }
-const TSM = new Motion(0, applyTS);
+const TSM = new Motion(0, (x) => applyTS(0, x)), TSM2 = new Motion(0, (x) => applyTS(1, x));
 
 // 只有当前层的 .hit 元素能点
 const st = document.createElement('style'); st.textContent = '.layer:not(.active) .hit { pointer-events: none !important; }'; document.head.appendChild(st);
@@ -650,12 +669,12 @@ stage.addEventListener('wheel', (e) => {
     DSM.spring(dsGoal, { k: 320, c: 38 });
     return;
   }
-  if (zGoal === 0 && Math.abs(Z.x) < .05 && !e.ctrlKey && G.TMAX > 0) {
-    const p = stageXY(e);
-    if (p.x >= G.LX0 && p.x < G.LX1 && p.y >= G.LTOP && p.y <= G.LTOP + G.LH) {
+  if (zGoal === 0 && Math.abs(Z.x) < .05 && !e.ctrlKey) {
+    const p = stageXY(e), k = (G.LS || []).findIndex((g) => g.max > 0 && p.x >= g.x0 && p.x < g.x1 && p.y >= g.top && p.y <= g.top + g.h);
+    if (k >= 0) {
       tip.classList.remove('on');
-      tsGoal = clamp(tsGoal + d * .9, 0, G.TMAX);
-      TSM.spring(tsGoal, { k: 320, c: 38 });
+      if (k) { tsGoal2 = clamp(tsGoal2 + d * .9, 0, G.LS[1].max); TSM2.spring(tsGoal2, { k: 320, c: 38 }); }
+      else { tsGoal = clamp(tsGoal + d * .9, 0, G.TMAX); TSM.spring(tsGoal, { k: 320, c: 38 }); }
       return;
     }
   }
@@ -680,6 +699,15 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // ---------- 勾选、跳转、建议 ----------
+// 待办列表重新排（勾掉的沉底、改了重要程度的上浮）：每行从原来的位置滑到新位置
+function reorderTodos() {
+  const old = new Map($$('.tdclip .td').map((el) => [el.dataset.id, parseFloat(el.style.top)]));
+  rebuild();
+  for (const el of $$('.tdclip .td')) {
+    const o = old.get(el.dataset.id), dy = o - parseFloat(el.style.top);
+    if (o !== undefined && Math.abs(dy) > .5) anim(el, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' });
+  }
+}
 function toggleDone(id) {
   const it = ITEMS.find((x) => x.id === id); if (!it) return;
   it.done = !it.done;
@@ -688,8 +716,9 @@ function toggleDone(id) {
     el.classList.toggle('done', it.done);
     const ck = el.querySelector('.ck'); if (ck) anim(ck, [{ transform: 'scale(.7)' }, { transform: 'scale(1)' }], { duration: POP.duration, easing: POP.easing });
   }
-  const n = ITEMS.filter((t) => t.type === 'todo' && $(`.td[data-id="${t.id}"]`)).length, dn = $$('.td.done').length;
+  const n = $$('.tdclip[data-k="0"] .td').length, dn = $$('.tdclip[data-k="0"] .td.done').length;
   const c = $('#tdcount'); if (c) c.textContent = L(`已完成 ${dn} / ${n}`, `${dn} / ${n} done`);
+  clearTimeout(toggleDone.t); toggleDone.t = setTimeout(reorderTodos, 420);
   log(it.done ? L(`勾掉了「${it.title}」`, `Checked off “${it.title}”`) : L(`取消勾选「${it.title}」`, `Unchecked “${it.title}”`));
 }
 $('#panel').addEventListener('click', (e) => {
@@ -705,9 +734,21 @@ $('#panel').addEventListener('click', (e) => {
   if (dd && stage.contains(dd)) { goDay(new Date(+dd.dataset.day)); return; }
   const mm = e.target.closest('[data-mon]');
   if (mm && stage.contains(mm)) { goMonth(+mm.dataset.mon); return; }
-  const ev = e.target.closest('.ev');
+  const st = e.target.closest('.tstars [data-star]');
+  if (st) { const it = ITEMS.find((t) => t.id === +st.closest('[data-id]').dataset.id); if (it) setStars(it, +st.dataset.star); return; }
+  const x = e.target.closest('[data-tdx]');
+  if (x) { delItem(ITEMS.find((t) => t.id === +x.closest('[data-id]').dataset.id)); return; }
+  const ev = e.target.closest('.ev, .tdclip .td');
   if (ev && performance.now() - draggedAt > 250) openPop(ev);
 });
+function delItem(it) {
+  if (!it) return;
+  if (popId === it.id) hidePop();
+  const el = $(`.ev[data-id="${it.id}"], .tdclip .td[data-id="${it.id}"]`);
+  const fin = () => { ITEMS = ITEMS.filter((x) => x !== it); reorderTodos(); log(L(`删除了「${it.title}」`, `Deleted “${it.title}”`)); };
+  const a = el && anim(el, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: .92 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+  a ? a.finished.then(fin, fin) : fin();
+}
 
 // 换一天看：周 / 月里点某天 → 那天的日视图；年里点某月 → 那个月
 function refocus(d) { tip.classList.remove('on'); if (same(d, FOC)) return; hidePop(); hideHov(); setFocus(d); dsGoal = null; tsGoal = 0; rebuild(); }
@@ -944,6 +985,7 @@ function dragTodo(e, td) {
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
     td.classList.remove('lifted');
     if (!pill) return;
+    draggedAt = performance.now();
     const pr = pill.getBoundingClientRect(); pill.remove();
     if (slot && range) {
       const gr = ghost.getBoundingClientRect(); dropGhost();
@@ -962,6 +1004,9 @@ const NUM = '(\\d{1,2}|[零〇一二两三四五六七八九十]{1,3})';
 // 一句话识别：里面有中文就按中文规则，否则按英文规则（中文用户也会收到英文消息）
 // 全角数字和符号（１０：３０）先换成半角
 let REP_ON = false;
+// 「明天 / 后天 / N 天后 / 周几」从哪天算：平时是今天；在日视图翻到别的日子再新建，就从那天算（「今天」永远是真的今天）
+let BASE = TODAY;
+const qaBase = () => (Math.round(Z.x) === 0 && FOC && !same(FOC, TODAY) ? FOC : TODAY);
 // ---------- 群通知 / 长消息：去掉没用的（@所有人、问候、表情、内容清单），只留「叫什么、几点、在哪」 ----------
 // 返回 { raw: 精简后交给原来识别的一句话, titles: [最可能的标题, 其他候选…], place }；短句不处理
 const NT_LABEL = /^(?:时间|日期|时段|场次|上午场|下午场|晚上场|地点|地址|场地|活动内容|内容|主题|备注|报名|联系|咨询|形式|对象|参加对象|要求|注意|主讲|主讲人|嘉宾|主持|主办|承办)/;
@@ -1068,11 +1113,11 @@ const AMPM = '(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?|o\'?\\s?clock)';
 const NW = '(\\d+(?:\\.\\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|forty-five|half an?|a quarter of an?|quarter of an?)';
 const wnum = (w) => { w = w.toLowerCase().trim(); if (/^half/.test(w)) return .5; if (/quarter/.test(w)) return .25; return W2N[w] ?? +w; };
 function parseEn(raw) {
-  const Y = TODAY.getFullYear(), M = TODAY.getMonth(), WEEK0 = monday(TODAY);
+  const Y = BASE.getFullYear(), M = BASE.getMonth(), WEEK0 = monday(BASE);
   let s = ' ' + raw.replace(/[’‘]/g, "'").replace(/[，。；]/g, ' ') + ' ', date = null, sH = null, eH = null, dueH = null, place = '', part = null, pw = null, rel = null;
   const cut = (re, fn, ok) => { const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
     for (const m of s.matchAll(g)) { if (ok && !ok(m)) continue; s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); fn && fn(m); return true; } return false; };
-  const later = (d, f) => (d < TODAY ? f(d) : d);
+  const later = (d, f) => (d < BASE ? f(d) : d);
   const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], MONS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   const MON_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
   const ymdOf = (y, mo, d) => (y ? new Date(y, mo, d) : later(new Date(Y, mo, d), () => new Date(Y + 1, mo, d)));
@@ -1080,10 +1125,11 @@ function parseEn(raw) {
   // —— 相对时间：in 30 minutes / in an hour / in half an hour / 20 min later / in 3 days / 2 weeks from now ——
   cut(new RegExp('\\b(?:in\\s+' + NW + '\\s*(minutes?|mins?|hours?|hrs?|h|days?|weeks?)|' + NW + '\\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\\s+(?:later|from now))\\b', 'i'), (m) => {
     const n = wnum(m[1] || m[3]), u = (m[2] || m[4]).toLowerCase();
-    if (u[0] === 'm') rel = n / 60; else if (u[0] === 'h') rel = n; else date = addD(TODAY, Math.round(n * (u[0] === 'w' ? 7 : 1)));
+    if (u[0] === 'm') rel = n / 60; else if (u[0] === 'h') rel = n; else date = addD(BASE, Math.round(n * (u[0] === 'w' ? 7 : 1)));
   });
   // —— 日期 ——
-  if (!date) cut(/\b(day after tomorrow|today|tonight|tomorrow|tmrw?|tmr)\b/i, (m) => { const k = m[1].toLowerCase(); date = addD(TODAY, k === 'day after tomorrow' ? 2 : k === 'today' || k === 'tonight' ? 0 : 1); if (k === 'tonight') part = 'pm'; });
+  let relW = false;   // today / tomorrow 后面又写了具体日期：以日期为准
+  if (!date) cut(/\b(day after tomorrow|today|tonight|tomorrow|tmrw?|tmr)\b/i, (m) => { relW = true; const k = m[1].toLowerCase(); date = k === 'today' || k === 'tonight' ? TODAY : addD(BASE, k === 'day after tomorrow' ? 2 : 1); if (k === 'tonight') part = 'pm'; });
   if (!date) cut(/\b(?:on\s+)?(?:the\s+)?(this\s+|next\s+)?weekend\b/i, (m) => { date = addD(WEEK0, 5 + (/next/i.test(m[1] || '') ? 7 : 0)); if (!m[1]) date = later(date, (d) => addD(d, 7)); });
   // 「Thursday Dec 24」：写了几月几号，前面的星期只是注释，去掉
   if (!date && new RegExp('\\b' + MON_RE + '\\s+\\d{1,2}\\b|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MON_RE, 'i').test(s))
@@ -1091,10 +1137,10 @@ function parseEn(raw) {
   if (!date) cut(/\b(?:on\s+)?(next\s+|this\s+)?(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)(?:day|nesday|urday|sday)?\b\.?/i, (m) => {
     const w = DAYS.indexOf(m[2].slice(0, 3).toLowerCase()); let d = addD(WEEK0, w + (/next/i.test(m[1] || '') ? 7 : 0));
     if (!m[1]) d = later(d, (x) => addD(x, 7)); date = d; });
-  if (!date) cut(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, (m) => { date = new Date(+m[1], +m[2] - 1, +m[3]); });
-  if (!date) cut(new RegExp('\\b(?:on\\s+)?' + MON_RE + '\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b', 'i'), (m) => { date = ymdOf(m[3] && +m[3], MONS.indexOf(m[1].slice(0, 3).toLowerCase()), +m[2]); });
-  if (!date) cut(new RegExp('\\b(?:on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MON_RE + '(?:,?\\s+(\\d{4}))?\\b', 'i'), (m) => { date = ymdOf(m[3] && +m[3], MONS.indexOf(m[2].slice(0, 3).toLowerCase()), +m[1]); });
-  if (!date) cut(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, (m) => { const y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : 0, sw = +m[1] > 12 || (DMY && +m[2] <= 12); date = ymdOf(y, (sw ? +m[2] : +m[1]) - 1, sw ? +m[1] : +m[2]); });
+  if (!date || relW) cut(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, (m) => { relW = false; date = new Date(+m[1], +m[2] - 1, +m[3]); });
+  if (!date || relW) cut(new RegExp('\\b(?:on\\s+)?' + MON_RE + '\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b', 'i'), (m) => { relW = false; date = ymdOf(m[3] && +m[3], MONS.indexOf(m[1].slice(0, 3).toLowerCase()), +m[2]); });
+  if (!date || relW) cut(new RegExp('\\b(?:on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MON_RE + '(?:,?\\s+(\\d{4}))?\\b', 'i'), (m) => { relW = false; date = ymdOf(m[3] && +m[3], MONS.indexOf(m[2].slice(0, 3).toLowerCase()), +m[1]); });
+  if (!date || relW) cut(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, (m) => { relW = false; const y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : 0, sw = +m[1] > 12 || (DMY && +m[2] <= 12); date = ymdOf(y, (sw ? +m[2] : +m[1]) - 1, sw ? +m[1] : +m[2]); });
   if (!date) cut(/\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b/i, (m) => { const d = +m[1]; date = later(new Date(Y, M, d), () => new Date(Y, M + 1, d)); });
   if (!date) cut(/\b(?:the\s+)?end of (?:the\s+)?(month|week)\b|\b(eom|eow)\b/i, (m) => { date = /^(month|eom)$/i.test(m[1] || m[2]) ? new Date(Y, M + 1, 0) : addD(WEEK0, 4); });
   if (!date) cut(/\bnext\s+week\b/i, () => { date = addD(WEEK0, 7); });
@@ -1159,10 +1205,10 @@ function parseEn(raw) {
   title = title.replace(/\s+([?!.,;:])/g, '$1');
   if (title) title = title[0].toUpperCase() + title.slice(1);
   let type = isDue ? 'due' : sH !== null && eH !== null ? 'event' : 'todo';
-  if (isDue) { dueH = sH ?? 23.98; sH = null; if (!date) date = TODAY; }
+  if (isDue) { dueH = sH ?? 23.98; sH = null; if (!date) date = BASE; }
   const dSet = date !== null, eSet = eH !== null;
-  if (!isDue && !REP_ON && sH !== null && !date && !sAp && !part && sH >= 1 && sH < 12 && sH <= NOWH && sH + 12 > NOWH) { sH += 12; if (eH !== null) eH += 12; }
-  if (!isDue && sH !== null) { if (!date) date = sH > NOWH ? TODAY : addD(TODAY, 1); if (eH === null) eH = sH; }   // 没说多久：就是一个时刻
+  if (!isDue && !REP_ON && same(BASE, TODAY) && sH !== null && !date && !sAp && !part && sH >= 1 && sH < 12 && sH <= NOWH && sH + 12 > NOWH) { sH += 12; if (eH !== null) eH += 12; }
+  if (!isDue && sH !== null) { if (!date) date = !same(BASE, TODAY) ? BASE : sH > NOWH ? TODAY : addD(TODAY, 1); if (eH === null) eH = sH; }   // 没说多久：就是一个时刻
   return { title, date, s: sH, e: eH, dueH, place, type, dSet, eSet };
 }
 
@@ -1202,18 +1248,19 @@ function holiday(k) {
 }
 const clockMin =(m, i) => m[i] ? +m[i] : m[i + 1] === '半' ? 30 : m[i + 1] === '一刻' ? 15 : m[i + 1] === '三刻' ? 45 : m[i + 2] ? cnum(m[i + 2]) : m[i + 3] ? +m[i + 3] : m[i + 4] ? cnum(m[i + 4]) : 0;
 function parseZh(raw) {
-  const Y = TODAY.getFullYear(), M = TODAY.getMonth(), WEEK0 = monday(TODAY);
+  const Y = BASE.getFullYear(), M = BASE.getMonth(), WEEK0 = monday(BASE);
   let s = ' ' + raw.replace(/[，,。；;！!？?]/g, ' ') + ' ', date = null, sH = null, eH = null, dueH = null, place = '', evening = false, per = null;
   s = s.replace(/(^|[^\d.:：])(\d{1,2})\s*\.(?!\s*\d)/g, (x, a, n) => +n <= 24 ? a + n + '点' : x);   // 「10.外卖」：点号当「点」
   // 找第一处能用的（ok 不通过就接着往后找），切掉它
   const cut = (re, fn, ok) => { const g = new RegExp(re.source, re.flags.replace('g', '') + 'g');
     for (const m of s.matchAll(g)) { if (ok && !ok(m)) continue; s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); fn && fn(m); return true; } return false; };
-  const later = (d, step) => (d < TODAY ? step(d) : d);
+  const later = (d, step) => (d < BASE ? step(d) : d);
   const okClock = (m) => cnum(m[2]) <= 24 && clockMin(m, 3) < 60;   // 「30点」「10点70」不是时间
   // —— 日期 ——
-  cut(/(大后天|后天|明天|明日|明儿|今天|今日|今儿|今晚|明晚|明早|明晨)/, (m) => { const o = { 今天: 0, 今日: 0, 今儿: 0, 今晚: 0, 明天: 1, 明日: 1, 明儿: 1, 明晚: 1, 明早: 1, 明晨: 1, 后天: 2, 大后天: 3 }[m[1]]; date = addD(TODAY, o); if (/晚/.test(m[1])) evening = true; });
+  let relW = false;   // 「明天」这类：同一句里又写了具体日期（12月20日 / 12.20 / 20号），以日期为准
+  cut(/(大后天|后天|明天|明日|明儿|今天|今日|今儿|今晚|明晚|明早|明晨)/, (m) => { const o = { 今天: 0, 今日: 0, 今儿: 0, 今晚: 0, 明天: 1, 明日: 1, 明儿: 1, 明晚: 1, 明早: 1, 明晨: 1, 后天: 2, 大后天: 3 }[m[1]]; date = o ? addD(BASE, o) : TODAY; relW = true; if (/晚/.test(m[1])) evening = true; });
   if (!date) cut(/(元旦|情人节|妇女节|劳动节|(?<![周期拜])五一(?![路街大广号起])|儿童节|(?<![周期拜])六一(?![路街大广号起])|国庆节?|万圣节|平安夜|圣诞节?|除夕|大年三十|春节|大年初一|元宵节?|清明节?|端午节?|七夕|中秋节?)/, (m) => { date = holiday(m[1]); }, (m) => !!holiday(m[1]));
-  if (!date) cut(new RegExp(NUM + '\\s*(天|个?星期|个?礼拜|周)(?:以)?后'), (m) => { date = addD(TODAY, cnum(m[1]) * (m[2] === '天' ? 1 : 7)); });
+  if (!date) cut(new RegExp(NUM + '\\s*(天|个?星期|个?礼拜|周)(?:以)?后'), (m) => { date = addD(BASE, cnum(m[1]) * (m[2] === '天' ? 1 : 7)); });
   if (!date) cut(/(下下|下|这|本)?(?:个)?(?:周|星期|礼拜)末/, (m) => { date = addD(WEEK0, 5 + ({ 下下: 14, 下: 7 }[m[1]] || 0)); if (!m[1]) date = later(date, (d) => addD(d, 7)); });
   if (!date) cut(/(下下|下|这|本)?(?:个)?(?:(?:周|星期|礼拜)的?\s*)?(周|星期|礼拜)([一二三四五六日天1-7])/, (m) => {
     const k = '一二三四五六日'.indexOf(m[3] === '天' ? '日' : m[3]), w = k >= 0 ? k : +m[3] - 1;
@@ -1222,12 +1269,12 @@ function parseZh(raw) {
   if (!date) cut(/(下下|下)个?(?:周|星期|礼拜)(?![一二三四五六日天1-7末])/, (m) => { date = addD(WEEK0, m[1] === '下下' ? 14 : 7); });
   if (!date) cut(/(下个?月|这个?月|本月)?(月底|月末)/, (m) => { const n = /下/.test(m[1] || '') ? 2 : 1; date = new Date(Y, M + n, 0); });
   if (!date) cut(new RegExp('下个?月' + NUM + '[日号]?'), (m) => { date = new Date(Y, M + 1, cnum(m[1])); });
-  if (!date) cut(new RegExp(NUM + '\\s*月\\s*' + NUM + '\\s*[日号]?'), (m) => { const mo = cnum(m[1]) - 1, dd = cnum(m[2]); date = later(new Date(Y, mo, dd), () => new Date(Y + 1, mo, dd)); });
+  if (!date || relW) cut(new RegExp(NUM + '\\s*月\\s*' + NUM + '\\s*[日号]?'), (m) => { relW = false; const mo = cnum(m[1]) - 1, dd = cnum(m[2]); date = later(new Date(Y, mo, dd), () => new Date(Y + 1, mo, dd)); });
   // 「12.20」是日期；「10.30」如果当日期要等到很久以后，多半说的是 10:30
   const mdOf = (m) => { const mo = +m[1] - 1, dd = +m[3]; return later(new Date(Y, mo, dd), () => new Date(Y + 1, mo, dd)); };
-  if (!date) cut(/(?<![\d.:：])(1[0-2]|0?[1-9])\s*([./-])\s*(3[01]|[12]\d|0?[1-9])(?![\d.:：点點]|\s*(?:小时|h|个|分))/, (m) => { date = mdOf(m); },
+  if (!date || relW) cut(/(?<![\d.:：])(1[0-2]|0?[1-9])\s*([./-])\s*(3[01]|[12]\d|0?[1-9])(?![\d.:：点點]|\s*(?:小时|h|个|分))/, (m) => { relW = false; date = mdOf(m); },
     (m) => !(m[2] === '.' && /^\d{2}$/.test(m[3]) && (mdOf(m) - TODAY) / DAY > 60));
-  if (!date) cut(new RegExp(NUM + '\\s*[日号](?![楼馆院线门栋口])'), (m) => { const dd = cnum(m[1]); date = later(new Date(Y, M, dd), () => new Date(Y, M + 1, dd)); });
+  if (!date || relW) cut(new RegExp(NUM + '\\s*[日号](?![楼馆院线门栋口])'), (m) => { relW = false; const dd = cnum(m[1]); date = later(new Date(Y, M, dd), () => new Date(Y, M + 1, dd)); });
   // —— 时间：「下午一点半到五点十分」「14:00-15:30」「晚上8点到10点」 ——
   const toH = (h, min, p) => {
     if (p && /下午|午后|傍晚|晚上|夜里|夜间|晚/.test(p) && h < 12) h += 12;
@@ -1286,11 +1333,11 @@ function parseZh(raw) {
   if (softGo && title.replace(/^[去到]/, '').length <= 1) title = softGo + place + title.replace(/^[去到]/, '');
   title = title.replace(/([A-Za-z])\s+(?=[一-鿿])/g, '$1');
   let type = isDue ? 'due' : sH !== null && eH !== null ? 'event' : 'todo';
-  if (isDue) { dueH = sH ?? 23.98; sH = null; if (!date) date = TODAY; }
+  if (isDue) { dueH = sH ?? 23.98; sH = null; if (!date) date = BASE; }
   const dSet = date !== null, eSet = eH !== null;
   // 没说上午下午、没说哪天的「7点」：早上 7 点已经过了、晚上 7 点还没到 → 就是今晚 7 点
-  if (!isDue && !REP_ON && sH !== null && !date && !pm && sH >= 1 && sH < 12 && sH <= NOWH && sH + 12 > NOWH) { sH += 12; if (eH !== null) eH += 12; }
-  if (!isDue && sH !== null) { if (!date) date = sH > NOWH ? TODAY : addD(TODAY, 1); if (eH === null) eH = sH; }   // 没说多久：就是一个时刻
+  if (!isDue && !REP_ON && same(BASE, TODAY) && sH !== null && !date && !pm && sH >= 1 && sH < 12 && sH <= NOWH && sH + 12 > NOWH) { sH += 12; if (eH !== null) eH += 12; }
+  if (!isDue && sH !== null) { if (!date) date = !same(BASE, TODAY) ? BASE : sH > NOWH ? TODAY : addD(TODAY, 1); if (eH === null) eH = sH; }   // 没说多久：就是一个时刻
   return { title, date, s: sH, e: eH, dueH, place, who, type, dSet, eSet };
 }
 
@@ -1306,10 +1353,13 @@ function openQA(opt = {}) {
 }
 function closeQA(keepGhost) { if (!qaState) return; qaState = null; qa.classList.remove('on'); qin.blur(); if (!keepGhost) dropGhost(); }
 function current() {
-  const p = parse(qin.value), f = qaState?.fixed;
+  BASE = qaBase();
+  let p; try { p = parse(qin.value); } finally { BASE = TODAY; }
+  const f = qaState?.fixed, onDay = qaBase() !== TODAY;
   if (qaState?.tpick && p.titles?.includes(qaState.tpick)) p.title = qaState.tpick;
   p.ask = false;
   if (f) { p.date = f.date; if (p.type !== 'due') { p.s = f.s; p.e = f.e; p.type = f.e > f.s ? 'event' : 'todo'; } }
+  else if (!p.dSet && onDay) { p.date = FOC; if (p.type === 'todo' && p.s !== null && p.e > p.s) p.type = 'event'; }   // 翻到某一天再新建、没写日子：就放那天
   else if (!p.dSet && p.type !== 'due' && qin.value.trim()) {
     // 没写哪天：不替用户猜。下面给一排日期，选了 → 进日程；不选 → 放进待办（时间留着，拖到时间轴上就排好了）
     p.ask = true;
@@ -1614,6 +1664,15 @@ const ICON = {
   flag: '<svg viewBox="0 0 14 14"><path d="M3 12.5V2M3 2.5h7l-1.5 2.5L10 7.5H3"/></svg>',
 };
 const longDur = (h) => { const m = Math.round(Math.abs(h) * 60); if (m < 60) return m + L(' 分钟', ' min'); if (m < 1440) return Math.floor(m / 60) + L(' 小时', ' hr') + (m % 60 ? ' ' + (m % 60) + L(' 分', ' min') : ''); return Math.round(m / 1440) + L(' 天', ' days'); };
+const STAR = '<svg viewBox="0 0 12 12"><path d="M6 1.2l1.45 3 3.3.42-2.43 2.28.62 3.27L6 8.6 3.06 10.17l.62-3.27L1.25 4.62l3.3-.42z"/></svg>';
+// 一排 5 颗星：点第几颗就是几星，再点同一颗 = 清掉
+const starsHTML = (it, cls) => `<span class="${cls}" title="${L('重要程度：点星星打分，再点一次清掉', 'Priority: click a star, click again to clear')}">${[1, 2, 3, 4, 5].map((k) => `<button data-star="${k}" class="${k <= (it.pri || 0) ? 'on' : ''}">${STAR}</button>`).join('')}</span>`;
+function setStars(it, k) {
+  it.pri = (it.pri || 0) === k ? undefined : k;
+  if (popId === it.id) { pop.innerHTML = popHTML(it); glass(pop, { r: 18 }); }
+  reorderTodos();
+  log(it.pri ? L(`「${it.title}」${it.pri} 星`, `“${it.title}” ${it.pri} star${it.pri > 1 ? 's' : ''}`) : L(`「${it.title}」清掉了星星`, `“${it.title}” stars cleared`));
+}
 function popHTML(it) {
   const at = (h) => +it.date + h * 36e5, now = +NOW;
   let kind = 'event', kname = L('日程', 'Event'), rel = '', hot = false;
@@ -1621,12 +1680,13 @@ function popHTML(it) {
   else {
     if (it.type === 'todo') { kind = 'todo'; kname = L('待办', 'To-do'); } else if (it.next) { kind = 'next'; kname = L('下一件', 'Up next'); }
     const a = (at(it.s) - now) / 36e5, b = (at(it.e) - now) / 36e5;
-    rel = it.type === 'todo' && it.done ? L('已完成', 'Done') : !(it.e > it.s) ? (a > 0 ? L(`还有 ${longDur(a)}`, `In ${longDur(a)}`) : L('已过', 'Passed')) : a > 0 ? L(`${longDur(a)}后开始`, `Starts in ${longDur(a)}`) : b > 0 ? L(`进行中 · 还剩 ${longDur(b)}`, `Now · ${longDur(b)} left`) : L('已结束', 'Ended');
+    rel = it.type === 'todo' && it.done ? L('已完成', 'Done') : !it.date || it.s === null ? '' : !(it.e > it.s) ? (a > 0 ? L(`还有 ${longDur(a)}`, `In ${longDur(a)}`) : L('已过', 'Passed')) : a > 0 ? L(`${longDur(a)}后开始`, `Starts in ${longDur(a)}`) : b > 0 ? L(`进行中 · 还剩 ${longDur(b)}`, `Now · ${longDur(b)} left`) : L('已结束', 'Ended');
     hot = a > 0 && a < 1;
   }
   const ED = 'contenteditable="plaintext-only" spellcheck="false"';
   let rows = `<div class="row">${ICON.clock}<span class="ed" ${ED} data-f="when" title="${L('点一下改时间，可以直接打「后天下午3点到5点」', 'Click to change, e.g. “Fri 3pm-5pm”')}">${whenHTML(it)}</span>${it.isDue ? '' : `<span class="ed dur" ${ED} data-f="dur" title="${L('时长：点一下直接打（2h、1h30、90分钟、一个半小时、+30），或者在上面滚滚轮', 'Duration: type (2h, 1h30, 90m, +30) or scroll here')}">${durTxt(it)}</span>`}</div><div class="ehint"></div>`;
   rows += `<div class="row">${ICON.pin}<span class="ed" ${ED} data-f="place" data-ph="${L('添加地点', 'Add a place')}">${esc(it.place)}</span></div>`;
+  if (it.type === 'todo') rows += `<div class="row">${ICON.flag}${starsHTML(it, 'stars')}</div>`;
   if (it.who) rows += `<div class="row">${ICON.who}<span class="ed" ${ED} data-f="who" data-ph="${L('和谁', 'With whom')}">${esc(it.who)}</span></div>`;
   if (serOf(it)) rows += `<div class="row">${ICON.rep}<span>${esc(repText(serOf(it)))}</span></div>`;
   else if (it.rep) rows += `<div class="row">${ICON.rep}<span>${L(`每周${WD[wdOf(it.date)]}重复`, `Every ${WD_EN[wdOf(it.date)]}`)}</span></div>`;
@@ -1637,7 +1697,7 @@ function popHTML(it) {
       <button class="xbtn" data-pa="x" title="${L('关闭（Esc）', 'Close (Esc)')}"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg></button></div>
     <h3 class="ed${it.type === 'todo' && it.done ? ' done-t' : ''}" ${ED} data-f="title" data-ph="${L('标题', 'Title')}">${esc(it.title)}</h3>${rows}<div class="acts">${acts}</div>`;
 }
-const whenHTML = (it) => it.isDue ? `${dname(it.date)}　` + L(`<b>${fmt(it.dueH)}</b> 截止`, `due <b>${fmt(it.dueH)}</b>`) : `${dname(it.date)}　<b>${it.e > it.s ? fmt(it.s) + '–' + fmt(it.e) : fmt(it.s)}</b>`;
+const whenHTML = (it) => !it.date ? `<span class="dim">${L('没定日子 · 点一下写，比如「明天下午」', 'No date · click to set, e.g. “tomorrow 3pm”')}</span>` : it.s === null && !it.isDue ? `${dname(it.date)}` : it.isDue ? `${dname(it.date)}　` + L(`<b>${fmt(it.dueH)}</b> 截止`, `due <b>${fmt(it.dueH)}</b>`) : `${dname(it.date)}　<b>${it.e > it.s ? fmt(it.s) + '–' + fmt(it.e) : fmt(it.s)}</b>`;
 // 时长：「2h」「1h30」「90分钟」「一个半小时」「三刻钟」「2:30」；光一个数，12 以内算小时、再大算分钟；「+30」「-15」在原来的基础上加减
 const durTxt = (it) => it.e > it.s ? dur(it.e - it.s) : L('时刻', 'point');
 function durOf(v, cur) {
@@ -1659,7 +1719,7 @@ function durOf(v, cur) {
   return h >= 0 && !isNaN(h) ? h : null;
 }
 // 改时间时框里放的是一句能被识别的话，改哪部分都行
-const whenText = (it) => { const near = [0, 1, EN ? 1 : 2].some((n) => same(it.date, addD(TODAY, n))), d = near ? dname(it.date) : md(it.date);
+const whenText = (it) => { if (!it.date) return ''; if (it.s === null && !it.isDue) return dname(it.date); const near = [0, 1, EN ? 1 : 2].some((n) => same(it.date, addD(TODAY, n))), d = near ? dname(it.date) : md(it.date);
   return it.isDue ? `${d} ${fmt(it.dueH)}${L('前', '')}` : it.e > it.s ? `${d} ${fmt(it.s)}-${fmt(it.e)}` : `${d} ${fmt(it.s)}`; };
 // 按输入的话算出新的日期和时间；什么都没认出来就返回 null
 function whenFrom(it, v) {
@@ -1801,6 +1861,8 @@ function hidePop() {
   a ? a.finished.then(done, done) : done();
 }
 pop.addEventListener('click', async (e) => {
+  const st = e.target.closest('[data-star]');
+  if (st && popId !== null) { const it = ITEMS.find((x) => x.id === popId); if (it) setStars(it, +st.dataset.star); return; }
   const b = e.target.closest('[data-pa]'); if (!b || popId === null) return;
   const it = ITEMS.find((x) => x.id === popId); if (!it) return;
   const act = b.dataset.pa;
@@ -1818,12 +1880,7 @@ pop.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'd1' || act === 'df' || act === 'da') { hidePop(); delSeries(it, { d1: 'one', df: 'fut', da: 'all' }[act]); return; }
-  if (act === 'del') {
-    const el = $(`.ev[data-id="${it.id}"]`); hidePop();
-    const fin = () => { ITEMS = ITEMS.filter((x) => x !== it); rebuild(); log(L(`删除了「${it.title}」`, `Deleted “${it.title}”`)); };
-    const a = el && anim(el, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: .92 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
-    a ? a.finished.then(fin) : fin();
-  }
+  if (act === 'del') { delItem(it); return; }
 });
 // 日程 → 待办 → 截止 → 日程。截止时间取原来的结束时间；变回来时按原来的时长往前推
 function setKind(it) {
@@ -1869,7 +1926,8 @@ function todoFromMessage(m) {
     requestAnimationFrame(() => {
       const td = $(`.tdclip .td[data-id="${it.id}"]`);
       if (td) {
-        const y = td.offsetTop; if (y < tsGoal || y > tsGoal + G.LH - 40) { tsGoal = clamp(y - 40, 0, G.TMAX); TSM.spring(tsGoal, { k: 260, c: 32 }); }
+        const y = td.offsetTop, k = +td.closest('.tdclip').dataset.k, g = G.LS[k], cur = k ? tsGoal2 : tsGoal;
+        if (y < cur || y > cur + g.h - 40) { const v = clamp(y - 40, 0, g.max); if (k) { tsGoal2 = v; TSM2.spring(v, { k: 260, c: 32 }); } else { tsGoal = v; TSM.spring(v, { k: 260, c: 32 }); } }
         anim(td, [{ background: 'var(--accent-soft)', transform: 'translateX(14px)', opacity: 0 }, { background: 'var(--accent-soft)', transform: 'none', opacity: 1, offset: .35 }, { background: 'transparent' }], { duration: 1400, easing: 'cubic-bezier(.22,1,.36,1)' });
       }
       if (it.s !== null && same(it.date, FOC)) revealH(it.s);
